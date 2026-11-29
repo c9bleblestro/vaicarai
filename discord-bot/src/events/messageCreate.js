@@ -1,3 +1,4 @@
+import {handleAssistantMention,answer as newAssistantAnswer,friendly as assistantError,noMentions as assistantNoMentions} from '../utils/substancyAssistant.js';
 import {
   ActionRowBuilder,
   AttachmentBuilder,
@@ -348,49 +349,14 @@ function buildTicketServerContext(message, cfg) {
   ].join('\n');
 }
 
-async function handleTicketAI(message, cfg) {
-  if (!cfg?.ticketAiEnabled || !message.guildId || ticketAiInFlight.has(message.channelId)) return false;
-
-  const ticket = await prisma.ticket.findUnique({ where: { channelId: message.channelId } }).catch(() => null);
-  if (!ticket || ticket.status !== 'open' || ticket.claimedBy || ticket.userId !== message.author.id) return false;
-  if (!isAIConfigured() || !process.env.GROQ_API_KEY?.trim()) {
-    if (!ticketAiMissingKeyNotified.has(message.channelId)) {
-      ticketAiMissingKeyNotified.add(message.channelId);
-      await message.reply(
-        '⚠️ O atendimento por IA está ativado, mas a chave Groq não está disponível no Railway. Avise um administrador para configurar `GROQ_API_KEY` no ambiente de produção.',
-      ).catch(() => {});
-    }
-    return false;
-  }
-
-  ticketAiInFlight.add(message.channelId);
-  try {
-    await message.channel.sendTyping().catch(() => {});
-    const recent = await message.channel.messages.fetch({ limit: 12 }).catch(() => null);
-    const messages = recent
-      ? [...recent.values()]
-          .sort((a, b) => a.createdTimestamp - b.createdTimestamp)
-          .filter(item => !item.author.bot && item.content?.trim())
-          .map(item => ({
-            author: item.author.id === ticket.userId ? 'Usuário' : 'Membro da equipe',
-            content: item.content,
-          }))
-      : [{ author: 'Usuário', content: message.content }];
-
-    const answer = await askTicketAI({
-      guildId: message.guildId,
-      ticketId: ticket.id,
-      messages,
-      serverName: message.guild?.name,
-      serverContext: buildTicketServerContext(message, cfg),
-    });
-    await message.reply(answer);
-  } catch (err) {
-    console.error('[TICKET IA]', err?.message ?? err);
-  } finally {
-    ticketAiInFlight.delete(message.channelId);
-  }
-  return true;
+async function handleTicketAI(message,cfg){
+ if(!cfg?.ticketAiEnabled||!message.guildId||ticketAiInFlight.has(message.channelId)||!message.content?.trim()||/^(?:savage|s)\s+/i.test(message.content))return false;
+ const ticket=await prisma.ticket.findUnique({where:{channelId:message.channelId}}).catch(()=>null);
+ if(!ticket||ticket.status!=='open'||ticket.claimedBy||ticket.userId!==message.author.id)return false;
+ ticketAiInFlight.add(message.channelId);
+ try{await message.channel.sendTyping().catch(()=>{});await message.reply({content:await newAssistantAnswer(message,message.content,{scope:'ticket'}),allowedMentions:assistantNoMentions});}
+ catch(error){console.warn('[SUBSTANCY TICKET IA]',error?.code??error?.name);if(!ticketAiMissingKeyNotified.has(message.channelId)){ticketAiMissingKeyNotified.add(message.channelId);setTimeout(()=>ticketAiMissingKeyNotified.delete(message.channelId),300000).unref?.();await message.reply({content:assistantError(error)+' A equipe pode continuar seu atendimento.',allowedMentions:assistantNoMentions}).catch(()=>{});}}
+ finally{ticketAiInFlight.delete(message.channelId);}return true;
 }
 
 // ─── Utilitário: converte string de emoji para formato do Discord.js ──────────
@@ -470,25 +436,12 @@ export default {
         if (await handleMessageTrigger(message)) return;
       }
 
-      // ── CONTROLE ADMINISTRATIVO POR MENÇÃO ─────────────────────────────────
-      // Administradores ainda podem acionar comandos naturais mencionando o bot.
-      if (directBotMentioned && await closeTicketFromStaffMention(message, client)) return;
-      if (directBotMentioned && await handleAdminAIMention(message, client)) return;
-
-      // ── IA DE VOZ NO CHAT ───────────────────────────────────────────────────
-      // O bot responde em áudio quando a Cartesia está configurada. Para
-      // pausar novamente sem alterar o código, use VOICE_AI_MENTIONS_ENABLED=false.
-      if (
-        VOICE_AI_MENTIONS_ENABLED
-        && (directBotMentioned || repliedToBot)
-        && await handleVoiceAIMention(message, client, true)
-      ) return;
-
-      // ── ATENDIMENTO AUTOMÁTICO NOS TICKETS ────────────────────────────────
-      // Menções ao bot não acionam a IA. O atendimento automático de tickets
-      // continua disponível apenas para mensagens sem uma menção direta.
-      const isTicketInviteCommand = /^(?:savage|s)\s+(?:invite|convite)(?:\s|$)/i.test(message.content ?? '');
-      if (!botMentioned && !isTicketInviteCommand && await handleTicketAI(message, cfg)) return;
+      // New text assistant: never execute commands from natural-language messages.
+      if (botMentioned || repliedToBot) {
+        try { if(await handleAssistantMention(message,client))return; }
+        catch(error){console.warn('[SUBSTANCY IA]',error?.code??error?.name);}
+      }
+      if (!botMentioned && !repliedToBot && await handleTicketAI(message,cfg)) return;
 
       // ── PARCERIAS AUTO-DETECT ──────────────────────────────────────────────
       if (cfg?.partnerEnabled && cfg?.partnerChannel && message.channelId === cfg.partnerChannel) {
