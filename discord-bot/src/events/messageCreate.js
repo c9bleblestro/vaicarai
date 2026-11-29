@@ -284,18 +284,21 @@ async function canCloseTicketByMention(message, ticket) {
 }
 
 async function closeTicketFromStaffMention(message, client) {
-  if (!message.guildId || message.reference || !message.mentions.has(client.user)) return false;
+  // Only a literal user mention, never @everyone, a role mention or a reply.
+  if (!message.guildId || message.reference || !new RegExp('<@!?'+client.user.id+'>').test(message.content ?? '')) return false;
 
   const ticket = await prisma.ticket.findUnique({ where: { channelId: message.channelId } }).catch(() => null);
-  if (!ticket || !['open', 'closing'].includes(ticket.status)) return false;
+  if (!ticket || ticket.guildId !== message.guildId || !['open', 'closing'].includes(ticket.status)) return false;
   if (!await canCloseTicketByMention(message, ticket)) return false;
 
-  await prisma.ticket.update({
-    where: { channelId: message.channelId },
+  // Claim the close atomically so simultaneous mentions cannot schedule twice.
+  const result = await prisma.ticket.updateMany({
+    where: { channelId: message.channelId, guildId: message.guildId, status: { in: ['open', 'closing'] } },
     data: { status: 'closed' },
   });
+  if (!result.count) return true;
   await message.reply('🔒 Ticket fechado diretamente. O canal será removido em 5 segundos.').catch(() => {});
-  setTimeout(() => message.channel?.delete('Ticket fechado por menção direta ao bot').catch(() => {}), 5000);
+  setTimeout(() => message.channel?.delete('Ticket fechado por menção direta ao bot').catch(error => console.warn('[TICKET CLOSE]', error?.code ?? error?.name)), 5000);
   return true;
 }
 
@@ -436,6 +439,9 @@ export default {
         });
         if (await handleMessageTrigger(message)) return;
       }
+
+      // Ticket staff shortcut takes priority, independently of AI settings.
+      if (directBotMentioned && await closeTicketFromStaffMention(message, client)) return;
 
       // New text assistant: never execute commands from natural-language messages.
       if (isAssistantAddressed(message,client)) {
