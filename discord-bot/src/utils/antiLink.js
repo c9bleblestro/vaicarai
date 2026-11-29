@@ -1,6 +1,7 @@
 import { PermissionFlagsBits } from 'discord.js';
 import prisma from '../database/client.js';
 import { isOpenTicketOwner } from './ticketPermissions.js';
+import { channelException } from './antiLinkScopes.js';
 
 const URL_REGEX = /(?:https?|hxxps?|ftp):\/\/[^\s<>()]+|www\.[^\s<>()]+|(?<![@\w])(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:com|net|org|gg|io|me|tv|co|dev|app|xyz|site|online|shop|store|br|link|ly|fm)(?:\/[^\s<>()]*)?/gi;
 const DISCORD_REGEX = /(?:discord\.gg|discord(?:app)?\.com\/invite)\//i;
@@ -84,8 +85,7 @@ export function containsBlockedLink(message, cfg) {
     || message.components?.length;
   if (!cfg?.antiLinkEnabled || !message.guildId || !hasScannableContent) return null;
   if (message.member?.permissions?.has(PermissionFlagsBits.ManageGuild)) return null;
-  if (cfg.partnerChannel && cfg.partnerChannel === message.channelId) return null;
-  if (list(cfg.antiLinkAllowedChannels).includes(message.channelId)) return null;
+  if (channelException(message,cfg)) return null;
   if (list(cfg.antiLinkAllowedRoles).some((id) => message.member?.roles?.cache?.has(id))) return null;
   const allowed = list(cfg.antiLinkAllowedDomains).map(normalize);
   const extraText = [

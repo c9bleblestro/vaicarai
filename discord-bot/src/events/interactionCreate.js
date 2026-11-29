@@ -146,6 +146,7 @@ import {
   handleChatLevelToggle,
   handleAntiLinkCfgBtn,
   handleAntiLinkCfgModal,
+  handleAntiLinkCfgSelect,
   handleInstaCfgBtn,
   handleInstaCfgModal,
   handlePainelModuleBtn,
@@ -658,6 +659,8 @@ export default {
       }
 
       // ── ROLE SELECT MENUS ──────────────────────────────────────────────────
+      if ((interaction.isRoleSelectMenu() || interaction.isChannelSelectMenu() || interaction.isStringSelectMenu()) && interaction.customId?.startsWith('antilink_select_')) return handleAntiLinkCfgSelect(interaction);
+
       if (interaction.isRoleSelectMenu()) {
         if (interaction.customId === 'boost_roles_select') {
           return handleBoostCfgRoleSelect(interaction);

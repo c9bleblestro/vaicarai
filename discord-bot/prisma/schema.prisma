@@ -260,6 +260,8 @@ model GuildConfig {
   antiLinkBlockAll        Boolean @default(true)
   antiLinkAllowedDomains  String?
   antiLinkAllowedChannels String?
+  antiLinkAllowedCategories String?
+  antiLinkAllowedForums String?
   antiLinkAllowedRoles    String?
   antiLinkLogChannel      String?
 
