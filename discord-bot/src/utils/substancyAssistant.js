@@ -21,7 +21,7 @@ export async function answer(ctx,prompt,{scope='public',cfg=null}={}){
  if(busy.has(key)||t-(recent.get(key)??0)<5000)return 'Aguarde alguns segundos antes de enviar outra pergunta.';
  if(busy.size>=12)return 'O assistente está ocupado. Tente novamente em instantes.';
  busy.add(key);recent.set(key,t);
- try{const previous=sessions.read(id);const search=[...previous.filter(m=>m.role==='user').slice(-2).map(m=>m.content),prompt].join(' ');const context=await buildServerKnowledge(ctx,search,cfg);const r=await complete({prompt,context,history:sessions.read(id),ticket:scope==='ticket'});sessions.save(id,prompt,r);return r;}finally{busy.delete(key);}
+ try{const previous=sessions.read(id);const search=[...previous.filter(m=>m.role==='user').slice(-2).map(m=>m.content),prompt].join(' ');const {context,direct}=await buildServerKnowledge(ctx,search,cfg,{prompt,previous});const r=direct?safeAnswer(direct):await complete({prompt,context,history:previous,ticket:scope==='ticket'});sessions.save(id,prompt,r);return r;}finally{busy.delete(key);}
 }
 export async function handleAssistantMention(message,client){
  if(!isAssistantAddressed(message,client))return false;

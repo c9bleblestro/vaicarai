@@ -2184,6 +2184,7 @@ export default {
               : [];
             try {
               await interaction.channel.send(buildTicketPanelV2(cfg, menuOptions, client));
+              await prisma.guildConfig.update({where:{guildId:interaction.guildId},data:{ticketChannel:interaction.channelId}}).catch(error=>console.warn('[TICKET PANEL INDEX]',error?.code??error?.name));
               return interaction.editReply({ embeds: [successEmbed('Painel Enviado', `O painel de tickets foi enviado em ${interaction.channel}.`)] });
             } catch (err) {
               console.error('[TICKET PANEL SEND ERROR]', err?.message ?? err);

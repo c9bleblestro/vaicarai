@@ -17,7 +17,10 @@ async function getOrCreate(guildId) {
 
 async function sendPanel(target, guildId) {
   const cfg = await getOrCreate(guildId);
-  return target.send(buildTicketPanelV2(cfg));
+  const options=cfg.ticketUseMenu?await prisma.ticketOption.findMany({where:{guildId},orderBy:{order:'asc'}}):[];
+  const panel=await target.send(buildTicketPanelV2(cfg,options,target.client));
+  await prisma.guildConfig.update({where:{guildId},data:{ticketChannel:target.id}}).catch(error=>console.warn('[TICKET PANEL INDEX]',error?.code??error?.name));
+  return panel;
 }
 
 export async function sendTicketConfigPanel(interaction) {
