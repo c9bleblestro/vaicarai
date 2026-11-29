@@ -890,3 +890,11 @@ model InstaVote {
   vote Int
   @@id([postId,userId])
 }
+
+model SubstancyAssistantConfig {
+  guildId String @id
+  enabled Boolean @default(true)
+  mentions Boolean @default(true)
+  channelId String?
+  rules String @default("")
+}
