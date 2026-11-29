@@ -1,4 +1,4 @@
-import {handleAssistantMention,answer as newAssistantAnswer,friendly as assistantError,noMentions as assistantNoMentions} from '../utils/substancyAssistant.js';
+import {handleAssistantMention,isAssistantAddressed,rememberAssistantReply,settings as assistantSettings,answer as newAssistantAnswer,friendly as assistantError,noMentions as assistantNoMentions} from '../utils/substancyAssistant.js';
 import {
   ActionRowBuilder,
   AttachmentBuilder,
@@ -353,9 +353,10 @@ async function handleTicketAI(message,cfg){
  if(!cfg?.ticketAiEnabled||!message.guildId||ticketAiInFlight.has(message.channelId)||!message.content?.trim()||/^(?:savage|s)\s+/i.test(message.content))return false;
  const ticket=await prisma.ticket.findUnique({where:{channelId:message.channelId}}).catch(()=>null);
  if(!ticket||ticket.status!=='open'||ticket.claimedBy||ticket.userId!==message.author.id)return false;
+ if(!(await assistantSettings(message.guildId).catch(()=>({enabled:false}))).enabled)return false;
  ticketAiInFlight.add(message.channelId);
- try{await message.channel.sendTyping().catch(()=>{});await message.reply({content:await newAssistantAnswer(message,message.content,{scope:'ticket'}),allowedMentions:assistantNoMentions});}
- catch(error){console.warn('[SUBSTANCY TICKET IA]',error?.code??error?.name);if(!ticketAiMissingKeyNotified.has(message.channelId)){ticketAiMissingKeyNotified.add(message.channelId);setTimeout(()=>ticketAiMissingKeyNotified.delete(message.channelId),300000).unref?.();await message.reply({content:assistantError(error)+' A equipe pode continuar seu atendimento.',allowedMentions:assistantNoMentions}).catch(()=>{});}}
+ try{await message.channel.sendTyping().catch(()=>{});const content=await newAssistantAnswer(message,message.content,{scope:'ticket'});if((await assistantSettings(message.guildId)).enabled)rememberAssistantReply(await message.reply({content,allowedMentions:assistantNoMentions}));}
+ catch(error){console.warn('[SUBSTANCY TICKET IA]',error?.code??error?.name);if((await assistantSettings(message.guildId).catch(()=>({enabled:false}))).enabled&&!ticketAiMissingKeyNotified.has(message.channelId)){ticketAiMissingKeyNotified.add(message.channelId);setTimeout(()=>ticketAiMissingKeyNotified.delete(message.channelId),300000).unref?.();await message.reply({content:assistantError(error)+' A equipe pode continuar seu atendimento.',allowedMentions:assistantNoMentions}).catch(()=>{});}}
  finally{ticketAiInFlight.delete(message.channelId);}return true;
 }
 
@@ -437,7 +438,7 @@ export default {
       }
 
       // New text assistant: never execute commands from natural-language messages.
-      if (botMentioned || repliedToBot) {
+      if (isAssistantAddressed(message,client)) {
         try { if(await handleAssistantMention(message,client))return; }
         catch(error){console.warn('[SUBSTANCY IA]',error?.code??error?.name);}
       }
