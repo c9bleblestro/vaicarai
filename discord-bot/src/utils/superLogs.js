@@ -37,7 +37,9 @@ export function renderLog(c,record,compact=false){
  const cat=CATEGORIES[record.category]??['📋',record.category];
  c.addTextDisplayComponents(new TextDisplayBuilder().setContent('### '+cat[0]+' '+clean(titleFor(record),100)+'\n-# '+cat[1].toUpperCase()+' · <t:'+Math.floor(new Date(record.createdAt).getTime()/1000)+':F>'));
  const fields=[record.targetId?'**'+(record.event==='transfer'?'Destinatário':record.category==='messages'?'Autor da mensagem':'Membro envolvido')+':** <@'+record.targetId+'>':null,record.actorId?'**'+(record.event==='transfer'?'Remetente':'Responsável')+':** <@'+record.actorId+'>':null,record.channelId?'**Canal de origem:** <#'+record.channelId+'>':null,...formatDetails(record,compact)].filter(Boolean);
- c.addTextDisplayComponents(new TextDisplayBuilder().setContent((fields.join('\n')||'Sem detalhes adicionais.').slice(0,compact?650:2400)+'\n-# Protocolo: '+record.id));
+ const body=fields.join('\n')||'Sem detalhes adicionais.',limit=compact?650:3300;
+ const truncated=body.length>limit||(compact&&Array.isArray(record.details)&&record.details.length>3);
+ c.addTextDisplayComponents(new TextDisplayBuilder().setContent(body.slice(0,limit)+(truncated?'\n-# '+(compact?'Mais detalhes em /logs → Pesquisar.':'Registro extenso: parte dos detalhes foi abreviada.'):'')+'\n-# Protocolo: '+record.id));
 }
 export function allowedDestination(guild,ch){return !!(ch&&ch.guildId===guild.id&&[0,5].includes(ch.type)&&ch.permissionsFor(guild.roles.everyone)?.has(P.ViewChannel)===false&&ch.permissionsFor(guild.members.me)?.has([P.ViewChannel,P.SendMessages]));}
 let draining=false;
