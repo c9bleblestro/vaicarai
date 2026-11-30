@@ -35,6 +35,7 @@ export const BUSINESS_DEFS = Object.freeze([
     upgradeBase: 110_000,
     description: 'Projetos, anúncios e contratos de alto valor.',
   },
+  {key:'restaurante',name:'Restaurante marítimo',emoji:'🍽️',price:140_000,incomePerHour:980,upgradeBase:60_000,description:'Um restaurante especializado em frutos do mar.'},
   {
     key: 'startup',
     name: 'Startup de tecnologia',
@@ -42,8 +43,10 @@ export const BUSINESS_DEFS = Object.freeze([
     price: 750_000,
     incomePerHour: 6_000,
     upgradeBase: 300_000,
-    description: 'Alto investimento e a maior renda passiva disponível.',
+    description: 'Uma empresa de tecnologia de alto investimento.',
   },
+  {key:'resort',name:'Resort costeiro',emoji:'🏝️',price:1_500_000,incomePerHour:11_000,upgradeBase:650_000,description:'Hospedagem de luxo e contratos turísticos.'},
+  {key:'porto',name:'Terminal marítimo',emoji:'⚓',price:3_500_000,incomePerHour:24_000,upgradeBase:1_500_000,description:'Operações comerciais de grande escala.'},
 ]);
 
 export const BUSINESS_MAX_LEVEL = 10;

@@ -378,6 +378,11 @@ model Business {
   level           Int      @default(1)
   lastCollectedAt DateTime @default(now())
   totalEarned     Int      @default(0)
+  contractKey String?
+  contractEndsAt DateTime?
+  contractReward Int @default(0)
+  contractDay String?
+  contractsDone Int @default(0)
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
 
@@ -405,6 +410,10 @@ model FishingProfile {
   userId                   String
   guildId                  String
   rodKey                   String    @default("bambu")
+  boatKey String @default("margem")
+  techniqueKey String @default("equilibrada")
+  orderDay String?
+  ordersDone Int @default(0)
   activeBaitKey            String?
   selectedSpotKey          String    @default("lago")
   lastFishing              DateTime?
@@ -978,4 +987,12 @@ model SuperLogEntry {
  @@index([guildId, targetId, createdAt])
  @@index([guildId, actorId, createdAt])
  @@index([delivery, createdAt])
+}
+
+model BusinessContractDay {
+ guildId String
+ userId String
+ businessKey String
+ day String
+ @@id([guildId,userId,businessKey,day])
 }

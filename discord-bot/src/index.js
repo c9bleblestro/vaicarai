@@ -19,6 +19,7 @@ if (process.env.REPL_ID && !railwayMarkers.length) {
 import { Client, GatewayIntentBits, Partials, Collection } from 'discord.js';
 import { loadCommands } from './utils/loader.js';
 import {registerSuperLogs} from './utils/superLogs.js';
+import {ensureEconomyExpansionSchema} from './utils/economyExpansion.js';
 import {ensureSuperLogsSchema} from './utils/superLogsSchema.js';
 import { ensureStaffAutomationSchema, ensureAntiLinkSchema, ensureCallRankSchema, ensureMarriageSchema, ensureChatLevelSchema, ensureInteractionStreakSchema, ensureTicketInviteTemplateSchema, ensureReactionTriggerSchema, ensureCommunityRadioSchema, ensureProfileStudioSchema, ensurePetLifeSchema, ensureInstaVoteSchema } from './database/client.js';
 import { migrateIllustratedPetCatalog } from './utils/petCatalogV2.js';
@@ -96,6 +97,7 @@ process.on('uncaughtException',  err    => console.error('[UNCAUGHT EXCEPTION]',
     try { await applyRequestedCoupleStreakAdjustment(); }
     catch (error) { console.warn('[FOGUINHO AJUSTE]', error?.message ?? error); }
     await ensureCommandFine();
+    await ensureEconomyExpansionSchema();
     await ensureSuperLogsSchema().catch(e=>console.warn('[SUPER LOGS SCHEMA]',e?.code??e?.name));
     await loadCommands(client);
 

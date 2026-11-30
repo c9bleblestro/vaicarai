@@ -1,3 +1,4 @@
+import {handleBusinessInteraction} from '../commands/economia/empresa.js';
 import {handleSuperLogs} from '../utils/superLogsPanel.js';
 import {getTicketAvailability} from '../utils/ticketHours.js';
 import {handleStaffInteraction} from '../utils/staffPanel.js';
@@ -631,6 +632,8 @@ export default {
         }
       }
 
+      if (interaction.customId?.startsWith('biz:')) return handleBusinessInteraction(interaction);
+      if (interaction.customId?.startsWith('fish_v2:')) return handleFishingInteraction(interaction);
       if (interaction.customId?.startsWith('slogs:')) return handleSuperLogs(interaction);
       if (interaction.customId?.startsWith('staff:')) return handleStaffInteraction(interaction);
       if (interaction.customId?.startsWith('auto:')) return handleAutomationInteraction(interaction);
