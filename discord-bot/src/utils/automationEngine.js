@@ -7,7 +7,7 @@ export function safeRole(guild,actor,role){
 }
 export async function validTarget(guild,actor,rule){
  if(!actor?.permissions.has(P.ManageGuild)||!validRule(rule))return false;
- if(rule.action==='role'){const role=guild.roles.cache.get(rule.targetId)??await guild.roles.fetch(rule.targetId).catch(()=>null);return safeRole(guild,actor,role);}
+ if(rule.action==='role'){const role=guild.roles.cache.get(rule.targetId)??await guild.roles.fetch(rule.targetId).catch(()=>null);const staff=await prisma.staffPanelConfig.findUnique({where:{guildId:guild.id},select:{roleId:true}});return safeRole(guild,actor,role)&&staff?.roleId!==role?.id;}
  const ch=guild.channels.cache.get(rule.targetId)??await guild.channels.fetch(rule.targetId).catch(()=>null);
  const bp=ch?.permissionsFor(guild.members.me),ap=ch?.permissionsFor(actor);
  return !!(ch&&ch.guildId===guild.id&&[0,5].includes(ch.type)&&bp?.has(P.ViewChannel)&&bp.has(P.SendMessages)&&ap?.has(P.ViewChannel)&&ap.has(P.SendMessages));
@@ -15,16 +15,20 @@ export async function validTarget(guild,actor,rule){
 async function run(member,rule,event){
  const guild=member.guild;
  const creator=await guild.members.fetch({user:rule.createdBy,force:true}).catch(()=>null);
- if(!await validTarget(guild,creator,rule))return;
+
  // A role must never be used to grant privileged permissions, even if it was
  // changed after the automation was configured.
  const key=eventKey(event);
  let log;try{log=await prisma.automationRun.create({data:{guildId:guild.id,ruleId:rule.id,userId:member.id,eventKey:key,status:'running'}});}catch(e){if(e?.code==='P2002')return;throw e;}
  let status='success',detail='Concluída';
  try{
-  if(rule.action==='role'){
+  if(!await validTarget(guild,creator,rule))throw Error('Criador, destino ou permissões inválidos');
+  const live=await prisma.automationRule.findFirst({where:{id:rule.id,guildId:guild.id,enabled:true}});
+  if(!live||live.action!==rule.action||live.targetId!==rule.targetId||live.trigger!==rule.trigger||live.threshold!==rule.threshold||live.message!==rule.message){status='skipped';detail='Regra alterada ou pausada';}
+  else if(rule.action==='role'){
    const role=await guild.roles.fetch(rule.targetId,{force:true}).catch(()=>null);
    if(!safeRole(guild,creator,role)||!member.manageable)throw Error('Hierarquia ou permissões alteradas');
+   const staff=await prisma.staffPanelConfig.findUnique({where:{guildId:guild.id},select:{roleId:true}});if(staff?.roleId===role.id)throw Error('Cargo reservado à staff');
    if(member.roles.cache.has(role.id)){status='skipped';detail='Cargo já existente';}else await member.roles.add(role,'Automação '+rule.name);
   }else{
    const ch=await guild.channels.fetch(rule.targetId,{force:true}).catch(()=>null);

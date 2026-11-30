@@ -291,6 +291,7 @@ async function parsePrefixModeration(message, action, args) {
 async function executeModeration(interaction, session) {
   const { action, targetId, reason, deleteDays, durationMinutes } = session;
   if(permissionDenied(interaction,action))throw new Error('Você não tem mais permissão para esta ação.');
+  if(session.staffPanel){const {canAccessStaff}=await import('../../utils/staffPanel.js');if(!await canAccessStaff(interaction))throw new Error('Você não tem mais acesso à central da staff.');}
   const target = await interaction.client.users.fetch(targetId).catch(() => null);
   const member = await findMember(interaction, target ?? { id: targetId });
   const hierarchy = hierarchyError(interaction, member, action);
@@ -572,6 +573,6 @@ export async function startStaffModeration(i,{targetId,action,reason,durationMin
  if(!target)return i.editReply(actionError('Membro não encontrado.',{ephemeral:false}));
  const member=await findMember(i,target);
  const hierarchy=hierarchyError(i,member,action);if(hierarchy)return i.editReply(actionError(hierarchy,{ephemeral:false}));
- const token=createPending({action,guildId:i.guildId,moderatorId:i.user.id,targetId:target.id,reason,deleteDays:0,durationMinutes});
+ const token=createPending({action,guildId:i.guildId,moderatorId:i.user.id,targetId:target.id,reason,deleteDays:0,durationMinutes,staffPanel:true});
  return i.editReply(confirmationPayload({action,token,target,member,reason,deleteDays:0,durationMinutes},{ephemeral:false}));
 }

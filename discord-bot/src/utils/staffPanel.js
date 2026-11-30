@@ -15,7 +15,7 @@ const date=t=>t?'<t:'+Math.floor(new Date(t).getTime()/1000)+':D>':'—';
 const safe=(s,n=350)=>trim(s,n).replace(/[\x00-\x1f]/g,' ').replace(/[@]/g,'＠');
 const permission=(i,p)=>i.memberPermissions?.has(p)===true;
 const cfg=guildId=>prisma.staffPanelConfig.findUnique({where:{guildId}});
-async function access(i){
+export async function canAccessStaff(i){
  const c=await cfg(i.guildId);if(!c)return false;
  const member=i.member;
  return canUseStaff({manageGuild:permission(i,P.ManageGuild),moderate:permission(i,P.ModerateMembers),kick:permission(i,P.KickMembers),ban:permission(i,P.BanMembers),configured:!!c.roleId,role:!!c.roleId&&member?.roles?.cache?.has(c.roleId)});
@@ -25,7 +25,7 @@ function home(guild){
  text(c,'## Central da Staff\n-# SUBSTANCY  •  OPERAÇÕES DO SERVIDOR');
  sep(c);text(c,'**'+safe(guild.name,100)+'**\nConsulte membros, acompanhe indicadores, revise ocorrências e aplique medidas de moderação em um ambiente privado.');
  add(c,btn('member','Consultar membro',ButtonStyle.Primary),btn('overview','Visão geral'),btn('history','Ocorrências'));
- add(c,btn('team','Atividade da equipe'),btn('help','Guia da staff'));
+ add(c,btn('team','Atividade da equipe'),btn('activity','Atividade dos membros'),btn('help','Guia da staff'));
  text(c,'-# Cada consulta abre um painel visível somente para você. Ações administrativas exigem permissões específicas.');
  return payload(c);
 }
@@ -82,6 +82,18 @@ async function history(i,target=null,page=0){
  const prefix=target?'memberhistory:'+target+':':'historypage:';
  const prev=btn(prefix+(page-1),'Anterior').setDisabled(page===0),next=btn(prefix+(page+1),'Próxima').setDisabled((page+1)*size>=total);add(c,prev,next,...(target?[btn('refresh:'+target,'Voltar ao membro')]:[]));return c;
 }
+async function activity(i){
+ const k={guildId:i.guildId},[messages,voice,xp]=await Promise.all([
+ prisma.economy.findMany({where:{...k,messageCount:{gt:0}},orderBy:{messageCount:'desc'},select:{userId:true,messageCount:true},take:10}),
+ prisma.economy.findMany({where:{...k,callMinutes:{gt:0}},orderBy:{callMinutes:'desc'},select:{userId:true,callMinutes:true},take:10}),
+ prisma.chatLevelCooldown.findMany({where:{...k,chatMessages:{gt:0}},orderBy:{chatMessages:'desc'},select:{userId:true,chatMessages:true},take:10})
+ ]);
+ const c=new ContainerBuilder();text(c,'## Atividade dos membros\n-# Contadores acumulados · podem incluir antigos membros');
+ text(c,'**Mensagens**\n'+(messages.map((r,j)=>(j+1)+'. <@'+r.userId+'> · '+num(r.messageCount)).join('\n')||'Sem dados.'));
+ text(c,'**Tempo em call**\n'+(voice.map((r,j)=>(j+1)+'. <@'+r.userId+'> · '+num(Math.floor(r.callMinutes/60))+'h '+r.callMinutes%60+'min').join('\n')||'Sem dados.'));
+ text(c,'**Nível de conversa**\n'+(xp.map((r,j)=>(j+1)+'. <@'+r.userId+'> · nível '+Math.floor(r.chatMessages/50)+' · '+num(r.chatMessages)+' XP').join('\n')||'Sem dados.'));
+ add(c,btn('activity','Atualizar'),btn('search','Consultar membro'));return c;
+}
 async function team(i){
  const k={guildId:i.guildId},since=new Date(Date.now()-7*86400000);
  const [cases,tickets,ratings]=await Promise.all([
@@ -98,9 +110,9 @@ async function team(i){
 function modal(id,title,inputs){const m=new ModalBuilder().setCustomId('staff:'+id).setTitle(title);for(const input of inputs)m.addComponents(row(input));return m;}
 function reasonInput(label='Motivo'){return new TextInputBuilder().setCustomId('reason').setLabel(label).setStyle(TextInputStyle.Paragraph).setRequired(true).setMaxLength(400);}
 export async function handleStaffInteraction(i){
- if(!i.guildId||!await access(i))return i.reply({content:'Esta central é exclusiva da staff autorizada.',flags:MessageFlags.Ephemeral,allowedMentions:NO_MENTIONS});
+ if(!i.guildId||!await canAccessStaff(i))return i.reply({content:'Esta central é exclusiva da staff autorizada.',flags:MessageFlags.Ephemeral,allowedMentions:NO_MENTIONS});
  const [_,key,id,page]=i.customId.split(':');
- const fixed=['member','overview','history','team','help'].includes(key)&&!i.message?.flags?.has(MessageFlags.Ephemeral);
+ const fixed=['member','overview','history','team','activity','help'].includes(key)&&!i.message?.flags?.has(MessageFlags.Ephemeral);
  if(fixed){const current=await cfg(i.guildId);if(current?.messageId!==i.message?.id||current.channelId!==i.channelId)return i.reply({content:'Este painel foi substituído.',flags:MessageFlags.Ephemeral});}
  if(key==='punish'&&i.isStringSelectMenu()){
   const action=i.values[0];if(!['warn','unwarn','mute','unmute','kick','ban'].includes(action))return i.reply({content:'Ação inválida.',flags:MessageFlags.Ephemeral});
@@ -128,6 +140,7 @@ export async function handleStaffInteraction(i){
   else if(key==='history'||key==='historypage')c=await history(i,null,Number(id)||0);
   else if(key==='memberhistory')c=await history(i,id,Number(page)||0);
   else if(key==='team')c=await team(i);
+  else if(key==='activity')c=await activity(i);
   else{c=new ContainerBuilder();text(c,'## Guia da staff\nConsulte membros e verifique fatos antes de punir. Justifique cada medida. Nunca inclua dados pessoais, senhas ou conversas privadas nas notas.\nAs permissões nativas e a hierarquia do Discord continuam válidas. O histórico começa nesta atualização.');}
   return i.editReply(payload(c));
  }catch(e){const c=new ContainerBuilder();text(c,'## Central da Staff\nNão foi possível carregar esta informação.');add(c,btn('search','Consultar membro'));console.warn('[STAFF]',e?.code??e?.name);return i.editReply(payload(c));}

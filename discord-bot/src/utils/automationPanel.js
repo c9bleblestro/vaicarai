@@ -22,13 +22,13 @@ function wizard(d,token){
  if(d.action==='role')add(c,new RoleSelectMenuBuilder().setCustomId('auto:target:'+token).setPlaceholder('Escolher cargo').setMaxValues(1));
  if(d.action==='message')add(c,new ChannelSelectMenuBuilder().setCustomId('auto:target:'+token).setChannelTypes(0,5).setPlaceholder('Escolher canal').setMaxValues(1));
  txt(c,'**Detalhes:** '+(d.trigger==='level'?'Nível '+(d.threshold??'não definido')+' · ':'')+(d.action==='message'?(d.message?safe(d.message):'Mensagem não definida'):'Cargo sem permissões administrativas.'));
- add(c,btn('details:'+token,'Editar detalhes'),btn('save:'+token,'Salvar e ativar',ButtonStyle.Success).setDisabled(!d.name||!validRule(d)),btn('open','Cancelar'));return c;
+ add(c,btn('details:'+token,'Editar detalhes'),btn('save:'+token,d.editId?'Salvar alterações':'Salvar e ativar',ButtonStyle.Success).setDisabled(!d.name||!validRule(d)),btn('open','Cancelar'));return c;
 }
 async function rulePanel(guildId,id,confirm=false){
  const r=await prisma.automationRule.findFirst({where:{guildId,id}});if(!r)throw Error('Regra não encontrada.');const c=new ContainerBuilder();txt(c,'## '+safe(r.name)+'\n'+(r.enabled?'🟢 Ativa':'⚪ Pausada')+'\n**Quando:** '+title(r)+'\n**Ação:** '+action(r)+(r.action==='message'?'\n**Mensagem:** '+trim(r.message,600):''));
  const runs=await prisma.automationRun.findMany({where:{guildId,ruleId:id},orderBy:{createdAt:'desc'},take:4});txt(c,'**Últimas execuções**\n'+(runs.map(x=>'<@'+x.userId+'> · '+x.status+' · '+safe(x.detail)).join('\n')||'Ainda não executada.'));
  if(confirm){txt(c,'Excluir esta regra? Os registros anteriores serão preservados.');add(c,btn('delete:'+id,'Confirmar exclusão',ButtonStyle.Danger),btn('rule:'+id,'Cancelar'));}
- else add(c,btn('toggle:'+id,r.enabled?'Pausar':'Ativar'),btn('confirm:'+id,'Excluir',ButtonStyle.Danger),btn('open','Voltar'));return c;
+ else add(c,btn('toggle:'+id,r.enabled?'Pausar':'Ativar'),btn('edit:'+id,'Editar'),btn('confirm:'+id,'Excluir',ButtonStyle.Danger),btn('open','Voltar'));return c;
 }
 export async function handleAutomationInteraction(i){
  if(!owner(i))return i.reply({content:'Você precisa de Gerenciar Servidor.',flags:MessageFlags.Ephemeral});
@@ -49,6 +49,7 @@ export async function handleAutomationInteraction(i){
   let c;
   if(key==='open')c=await automationHome(i.guildId);
   else if(key==='new'){const token=randomUUID().replaceAll('-','');const value={guildId:i.guildId,userId:i.user.id,threshold:1};drafts.set(token,value);c=wizard(value,token);}
+  else if(key==='edit'){const r=await prisma.automationRule.findFirst({where:{guildId:i.guildId,id}});if(!r)return fail('Regra não encontrada.');const token=randomUUID().replaceAll('-','');const value={guildId:i.guildId,userId:i.user.id,editId:r.id,name:r.name,trigger:r.trigger,action:r.action,targetId:r.targetId,threshold:r.threshold??1,message:r.message??''};drafts.set(token,value);c=wizard(value,token);}
   else if(['trigger','action','target','details_save','save'].includes(key)){
    if(!d)return fail('Configuração expirada. Abra a central novamente.');
    if(key==='trigger'){if(!['join','level'].includes(i.values[0]))return fail('Gatilho inválido.');d.trigger=i.values[0];}
@@ -58,7 +59,8 @@ export async function handleAutomationInteraction(i){
    if(key==='save'){
     if(!d.name||!validRule(d)||!await validTarget(i.guild,i.member,d))return fail('Revise os detalhes e escolha um destino permitido. Cargos administrativos ou acima da hierarquia não são aceitos.');
     // Serialize creation per guild through an advisory transaction lock.
-    await prisma.$transaction(async tx=>{await tx.$queryRawUnsafe('SELECT pg_advisory_xact_lock(hashtext($1))::text AS locked',i.guildId);if(await tx.automationRule.count({where:{guildId:i.guildId}})>=MAX_RULES)throw Error('Limite de regras atingido.');await tx.automationRule.create({data:{guildId:i.guildId,createdBy:i.user.id,name:d.name,trigger:d.trigger,action:d.action,targetId:d.targetId,threshold:d.trigger==='level'?d.threshold:null,message:d.action==='message'?d.message:null,enabled:true}});});
+    const data={createdBy:i.user.id,name:d.name,trigger:d.trigger,action:d.action,targetId:d.targetId,threshold:d.trigger==='level'?d.threshold:null,message:d.action==='message'?d.message:null};
+    if(d.editId){const result=await prisma.automationRule.updateMany({where:{guildId:i.guildId,id:d.editId},data});if(!result.count)return fail('Regra não encontrada.');}else await prisma.$transaction(async tx=>{await tx.$queryRawUnsafe('SELECT pg_advisory_xact_lock(hashtext($1))::text AS locked',i.guildId);if(await tx.automationRule.count({where:{guildId:i.guildId}})>=MAX_RULES)throw Error('Limite de regras atingido.');await tx.automationRule.create({data:{...data,guildId:i.guildId,enabled:true}});});
     drafts.delete(id);c=await automationHome(i.guildId);
    }else{drafts.set(id,d);c=wizard(d,id);}
   }else if(key==='manage'||key==='rule'||key==='confirm')c=await rulePanel(i.guildId,key==='manage'?i.values[0]:id,key==='confirm');
