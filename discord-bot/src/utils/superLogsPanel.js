@@ -64,7 +64,22 @@ export async function handleSuperLogs(i){
   if(key==='home')c=await logsHome(i.guildId);
   else if(key==='toggle'){await change(v=>({...v,enabled:!v.enabled}));c=await logsHome(i.guildId);}
   else if(key==='category'){const cat=i.values[0];if(!CATEGORIES[cat])return fail('Categoria inválida.');c=await categoryPanel(i,cat);}
-  else if(key==='destination_all'){c=new ContainerBuilder();txt(c,'## Destino único\nEncaminhar todas as categorias a um canal privado existente.');add(c,new ChannelSelectMenuBuilder().setCustomId('slogs:destination:all').setChannelTypes(0,5).setPlaceholder('Selecionar canal').setMaxValues(1));add(c,btn('home','Voltar'));}
+  else if(key==='destination_all'){
+   const cfg=await logConfig(i.guildId,true),assigned=Object.values(cfg.categories).filter(r=>r?.channelId),unique=[...new Set(assigned.map(r=>r.channelId))];
+   c=new ContainerBuilder();txt(c,'## Destino único\nEscolha um canal privado existente para receber registros de todas as categorias habilitadas do servidor. O canal selecionado é o destino, não um filtro de origem.');
+   sep(c);txt(c,'**Destinos atuais:** '+(assigned.length?assigned.length+' categoria(s) encaminhadas para '+unique.map(id=>'<#'+id+'>').join(' · '):'Nenhum · somente histórico'));
+   add(c,new ChannelSelectMenuBuilder().setCustomId('slogs:destination:all').setChannelTypes(0,5).setPlaceholder('Selecionar canal').setMaxValues(1));
+   add(c,btn('reset_destinations','Limpar todos os destinos',ButtonStyle.Danger).setDisabled(!assigned.length),btn('home','Voltar'));
+  }
+  else if(key==='reset_destinations'){
+   c=new ContainerBuilder();txt(c,'## Limpar todos os destinos?\nEsta ação remove os canais de destino de todas as categorias. Os logs continuarão sendo registrados no histórico quando o sistema estiver ativo.\nNenhum canal, mensagem publicada, registro do banco, filtro ou configuração de evento será apagado.');
+   add(c,btn('reset_destinations_confirm','Confirmar limpeza',ButtonStyle.Danger),btn('destination_all','Cancelar'));
+  }
+  else if(key==='reset_destinations_confirm'){
+   await change(v=>{for(const r of Object.values(v.categories)){if(r&&typeof r==='object')delete r.channelId;}return v;});
+   c=new ContainerBuilder();txt(c,'## Destinos limpos\n✅ Todas as categorias estão sem canal de destino. As configurações e o histórico foram preservados.\n-# Os registros continuarão no histórico enquanto o SUPER LOGS estiver ativo.');
+   add(c,btn('destination_all','Configurar destinos'),btn('home','Voltar à central'));
+  }
   else if(['destination','clear','category_toggle','events'].includes(key)){
    if(a!=='all'&&!CATEGORIES[a])return fail('Categoria inválida.');
    let channelId;if(key==='destination'){channelId=i.values[0];const ch=await i.guild.channels.fetch(channelId).catch(()=>null);if(!allowedDestination(i.guild,ch))return fail('Escolha um canal privado existente onde o bot possa enviar mensagens.');}
