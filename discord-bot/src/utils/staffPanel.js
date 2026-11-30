@@ -107,6 +107,25 @@ async function team(i){
  text(c,'**Avaliações recebidas · acumulado**\n'+(ratings.map(x=>'<@'+x.staffId+'> · '+Number(x._avg.stars??0).toFixed(1)+'/5 ('+x._count._all+' avaliações)').join('\n')||'Sem avaliações.'));
  return c;
 }
+function staffGuide(page='menu'){
+ const c=new ContainerBuilder();
+ if(page==='punishments'){
+  text(c,"### 🚨 | Diretrizes de punições\n\n🟢 **Leve — Warn (Advertência)**\n\n> Flood ou spam moderado;\n\n> Provocações e desrespeito leve;\n\n> Uso incorreto dos canais;\n\n> Descumprimento de regras sem grandes consequências.\n\n🟡 **Mediano — Mute (Silenciamento)**\n\n> Ofensas diretas e comportamento tóxico;\n\n> Discussões excessivas e perturbação do servidor;\n\n> Divulgação não autorizada;\n\n> Reincidência de infrações leves.\n\n🔴 **Pesado — Ban (Banimento)**\n\n> Racismo, homofobia ou outras formas graves de discriminação;\n\n> Ameaças, assédio grave ou perseguição;\n\n> Golpes, links maliciosos e exposição de dados pessoais;\n\n> Raid ou tentativa de prejudicar o servidor;\n\n> Reincidência grave e evasão de punições.");
+  sep(c);add(c,btn('guide_back','Voltar aos guias'));
+ }else if(page==='commands'){
+  text(c,'## Guia de comandos de moderação\n-# SUBSTANCY • MANUAL DA EQUIPE');
+  sep(c);text(c,"**Advertências e silenciamento**\n`/warn usuario motivo` — Aplica uma advertência.\nExemplo: `s warn @membro Flood no chat`\n`/unwarn usuario` — Remove uma advertência ativa.\nExemplo: `s unwarn @membro`\n\n`/mute usuario duracao motivo` — Silencia temporariamente (1 a 40320 minutos).\nExemplo: `s mute @membro 60 Ofensas diretas`\n`/unmute usuario motivo` — Remove o silenciamento.\nExemplo: `s unmute @membro Revisão da punição`");
+  sep(c);text(c,"**Expulsão e banimento**\n`/kick usuario motivo` — Expulsa o membro; ele poderá voltar com um convite válido.\nExemplo: `s kick @membro Descumprimento das regras`\n`/ban usuario motivo mensagens` — Bane o membro. A opção mensagens é facultativa e apaga de 0 a 7 dias de mensagens.\nExemplo: `s ban @membro 0 Golpe confirmado`\n`/unban usuario motivo` — Remove o banimento.\nExemplo: `s unban ID_DO_USUARIO Revisão aprovada`");
+  sep(c);text(c,"**Como aplicar pelo painel**\n1. Clique em Consultar membro e escolha o usuário.\n2. Confira o histórico e selecione a ação na gavetinha de moderação.\n3. Informe o motivo e a duração, quando solicitada.\n4. Revise os dados e confirme ou cancele.\n\n**Regras de uso**\n• Confira as provas e a gravidade antes de punir. Registre um motivo objetivo.\n• Ao chegar ao terceiro warn, o sistema tenta aplicar um timeout de 24 horas; se concluído, a contagem é reiniciada.\n• Os comandos exigem permissões de moderação, expulsão ou banimento conforme a ação. Respeite a hierarquia de cargos.\n• Os prefixos `s` e `savage` são aceitos. Nos slash, preencha os campos pelo Discord. Apenas quem iniciou a ação pode confirmá-la.");
+  sep(c);add(c,btn('guide_back','Voltar aos guias'));
+ }else{
+  text(c,'## Guia da Staff\n-# SUBSTANCY • CENTRAL DE ORIENTAÇÕES\nEscolha uma categoria para consultar as diretrizes da equipe.');
+  sep(c);text(c,'**🚨 Diretrizes de punições**\nConsulte a classificação de infrações leves, medianas e pesadas.');
+  text(c,'**🛡️ Comandos de moderação**\nAprenda a aplicar e remover punições pelos comandos e pelo painel.');
+  add(c,new StringSelectMenuBuilder().setCustomId('staff:guide_select').setPlaceholder('Selecione uma categoria').addOptions([{label:'Diretrizes de punições',description:'Warn, mute e ban: critérios de gravidade',value:'punishments',emoji:'🚨'},{label:'Comandos de moderação',description:'Tutorial de comandos e uso do painel',value:'commands',emoji:'🛡️'}]));
+ }
+ return c;
+}
 function modal(id,title,inputs){const m=new ModalBuilder().setCustomId('staff:'+id).setTitle(title);for(const input of inputs)m.addComponents(row(input));return m;}
 function reasonInput(label='Motivo'){return new TextInputBuilder().setCustomId('reason').setLabel(label).setStyle(TextInputStyle.Paragraph).setRequired(true).setMaxLength(400);}
 export async function handleStaffInteraction(i){
@@ -141,7 +160,9 @@ export async function handleStaffInteraction(i){
   else if(key==='memberhistory')c=await history(i,id,Number(page)||0);
   else if(key==='team')c=await team(i);
   else if(key==='activity')c=await activity(i);
-  else{c=new ContainerBuilder();text(c,'## Guia da staff\nConsulte membros e verifique fatos antes de punir. Justifique cada medida. Nunca inclua dados pessoais, senhas ou conversas privadas nas notas.\nAs permissões nativas e a hierarquia do Discord continuam válidas. O histórico começa nesta atualização.');}
+  else if(key==='guide_select'&&i.isStringSelectMenu())c=staffGuide(i.values[0]);
+  else if(key==='help'||key==='guide_back')c=staffGuide();
+  else{c=new ContainerBuilder();text(c,'## Central da Staff\nAção não reconhecida.');}
   return i.editReply(payload(c));
  }catch(e){const c=new ContainerBuilder();text(c,'## Central da Staff\nNão foi possível carregar esta informação.');add(c,btn('search','Consultar membro'));console.warn('[STAFF]',e?.code??e?.name);return i.editReply(payload(c));}
 }
