@@ -1,3 +1,4 @@
+import {logEvent} from '../../utils/superLogs.js';
 import {
   SlashCommandBuilder,
   AttachmentBuilder,
@@ -731,6 +732,7 @@ const cmdPagar = {
     const spent = await spendCoins(prisma, { userId: interaction.user.id, guildId: interaction.guildId, amount: valor });
     if (!spent.ok) return interaction.reply(v2Err('Saldo insuficiente.'));
     await prisma.economy.update({ where: { userId_guildId: { userId: target.id,            guildId: interaction.guildId } }, data: { balance: { increment: recebe } } });
+    void logEvent(interaction.guild,'economy','transfer',{actorId:interaction.user.id,targetId:target.id,channel:interaction.channel,member:interaction.member,title:'Transferência concluída',fields:[['Valor enviado',valor],['Taxa',taxa],['Valor recebido',recebe]]});
     return interaction.reply(v2Rich(
       `## ✅ Transferência concluída\n` +
       `${interaction.user} enviou ${COIN()} **${valor.toLocaleString('pt-BR')}** para ${target}.\n` +
@@ -754,6 +756,7 @@ const cmdPagar = {
     const spent = await spendCoins(prisma, { userId: message.author.id, guildId: message.guildId, amount: valor });
     if (!spent.ok) return message.reply(v2Err('Saldo insuficiente.'));
     await prisma.economy.update({ where: { userId_guildId: { userId: target.id,           guildId: message.guildId } }, data: { balance: { increment: recebe } } });
+    void logEvent(message.guild,'economy','transfer',{actorId:message.author.id,targetId:target.id,channel:message.channel,member:message.member,title:'Transferência concluída',fields:[['Valor enviado',valor],['Taxa',taxa],['Valor recebido',recebe]]});
     return message.reply(v2Rich(
       `## ✅ Transferência concluída\n` +
       `${message.author} enviou ${COIN()} **${valor.toLocaleString('pt-BR')}** para ${target}.\n` +

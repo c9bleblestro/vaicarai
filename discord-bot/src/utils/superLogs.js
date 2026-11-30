@@ -28,7 +28,7 @@ export async function logEvent(guild,category,event,data={}){
   if(!enabledEvent(cfg,category,event)||excluded(cfg,{channelIds:sourceIds(channel).concat(channelId??[]),roleIds:roleIds(member),bot:data.bot===true}))return false;
   if(Object.values(cfg.categories).some(c=>c?.channelId===channelId))return false;
   const fields=(data.fields??[]).slice(0,12).map(([label,value])=>[clean(label,60),clean(value,700)]);
-  await prisma.superLogEntry.create({data:{id:randomUUID(),guildId:guild.id,category,event,title:clean(data.title??EVENTS[category][event],100),targetId,actorId:id(data.actorId),channelId,details:fields,delivery:'pending'}});
+  await prisma.superLogEntry.create({data:{id:randomUUID(),guildId:guild.id,category,event,title:clean(data.title??EVENTS[category][event],100),targetId,actorId:id(data.actorId),channelId,details:fields,delivery:cfg.categories[category]?.channelId?'pending':'history'}});
   return !!cfg.categories[category]?.channelId;
  }catch(e){console.warn('[SUPER LOGS RECORD]',e?.code??e?.name);return false;}
 }
@@ -48,19 +48,19 @@ async function drain(client){
   const perChannel=new Map();
   for(const chunk of groups(pending)){
    const first=chunk[0],guild=client.guilds.cache.get(first.guildId),cfg=await logConfig(first.guildId,true),channelId=cfg.categories[first.category]?.channelId;
-   const usable=chunk.filter(r=>enabledEvent(cfg,r.category,r.event)&&!excluded(cfg,{channelIds:[r.channelId]}));
+   const usable=chunk.filter(r=>{const ch=guild?.channels.cache.get(r.channelId),member=guild?.members.cache.get(r.targetId);return enabledEvent(cfg,r.category,r.event)&&!excluded(cfg,{channelIds:[r.channelId,...sourceIds(ch)],roleIds:roleIds(member),bot:member?.user?.bot===true});});
    const skipped=chunk.filter(r=>!usable.includes(r));
    if(skipped.length)await prisma.superLogEntry.updateMany({where:{id:{in:skipped.map(r=>r.id)},delivery:'pending'},data:{delivery:'suppressed'}});
    if(!usable.length)continue;
    const channel=guild&&channelId?(guild.channels.cache.get(channelId)??await guild.channels.fetch(channelId).catch(()=>null)):null;
    if(!guild||!allowedDestination(guild,channel)){await prisma.superLogEntry.updateMany({where:{id:{in:usable.map(r=>r.id)},delivery:'pending'},data:{delivery:channelId?'unavailable':'history'}});continue;}
    if((perChannel.get(channelId)??0)>=3)continue;
-   const batch=usable.slice(0,8),ids=batch.map(r=>r.id);
+   const batch=usable.slice(0,4),ids=batch.map(r=>r.id);
    // Claim before send so two instances cannot both publish the same batch.
    const claim=await prisma.superLogEntry.updateMany({where:{id:{in:ids},delivery:'pending'},data:{delivery:'sending'}});
    if(claim.count!==ids.length){await prisma.superLogEntry.updateMany({where:{id:{in:ids},delivery:'sending'},data:{delivery:'uncertain'}});continue;}
    const c=new ContainerBuilder();c.addTextDisplayComponents(new TextDisplayBuilder().setContent('## SUPER LOGS\n-# '+CATEGORIES[first.category][1]+' • '+batch.length+' ocorrência(s)'));
-   for(const r of batch){c.addSeparatorComponents(new SeparatorBuilder());renderLog(c,r,batch.length>1||cfg.style==='compact');}
+   for(const r of batch){c.addSeparatorComponents(new SeparatorBuilder());const record=!cfg.content&&r.category==='messages'?{...r,details:r.details.filter(([key])=>!['Conteúdo','Antes','Depois'].includes(key))}:r;renderLog(c,record,batch.length>1||cfg.style==='compact');}
    let status='sent';try{await channel.send({components:[c],flags:MessageFlags.IsComponentsV2,allowedMentions:NO_MENTIONS});}catch{status='failed';}
    await prisma.superLogEntry.updateMany({where:{id:{in:ids}},data:{delivery:status}});
    perChannel.set(channelId,(perChannel.get(channelId)??0)+1);

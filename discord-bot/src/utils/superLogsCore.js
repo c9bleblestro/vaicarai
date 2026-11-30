@@ -7,7 +7,7 @@ export const EVENTS={
  roles:{create:'Criação',delete:'Exclusão',update:'Alteração',member:'Cargos do membro'},
  channels:{create:'Criação',delete:'Exclusão',update:'Alteração',thread:'Tópicos'},
  tickets:{create:'Abertura',update:'Alteração/encerramento',delete:'Remoção',rating:'Avaliação'},
- economy:{balance:'Carteira/banco',purchase:'Compra',card:'Transação de cartas'},
+ economy:{balance:'Carteira/banco',purchase:'Compra',card:'Transação de cartas',transfer:'Transferência'},
  benefits:{boost:'Impulso',vip:'VIP',custom:'Cargo personalizado'},
  security:{antilink:'Anti-Link',audit:'Auditoria de segurança'},
  config:{change:'Configuração alterada',automation:'Automação',hours:'Expediente'},

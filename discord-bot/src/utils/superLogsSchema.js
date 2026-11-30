@@ -64,7 +64,7 @@ BEGIN
  END LOOP;
  IF d='[]'::jsonb THEN RETURN NULL; END IF;
  INSERT INTO "SuperLogEntry" ("id","guildId","category","event","title","targetId","actorId","channelId","details","delivery")
- VALUES (md5(random()::text||clock_timestamp()::text||gid),gid,cat,evt,ttl,uid,actor,ch,d,'pending');
+ VALUES (md5(random()::text||clock_timestamp()::text||gid),gid,cat,evt,ttl,uid,actor,ch,d,CASE WHEN cfg->'categories'->cat->>'channelId' IS NULL THEN 'history' ELSE 'pending' END);
  RETURN NULL;
 EXCEPTION WHEN OTHERS THEN
  -- Auditing must never prevent an existing transaction from succeeding.
