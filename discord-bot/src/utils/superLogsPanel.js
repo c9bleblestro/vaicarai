@@ -1,3 +1,4 @@
+import {titleFor,DELIVERY,categoryLabel,eventLabel} from './superLogsLanguage.js';
 import {randomUUID} from 'node:crypto';
 import {ContainerBuilder,TextDisplayBuilder,SeparatorBuilder,ActionRowBuilder,ButtonBuilder,ButtonStyle,StringSelectMenuBuilder,ChannelSelectMenuBuilder,RoleSelectMenuBuilder,UserSelectMenuBuilder,ModalBuilder,TextInputBuilder,TextInputStyle,MessageFlags,PermissionFlagsBits as P} from 'discord.js';
 import prisma from '../database/client.js';
@@ -36,27 +37,29 @@ function read(i,key){const r=filters.get(key);return r&&r.guildId===i.guildId&&r
 async function searchMenu(i,query={},key=null){
  key=key??put(i,query);const c=new ContainerBuilder();txt(c,'## Pesquisar logs\nSelecione filtros ou abra o histórico recente. Filtros acumulam nesta pesquisa.');
  const cat=categoryMenu('search_cat:'+key,true);add(c,cat);
+ if(query.category&&EVENTS[query.category])add(c,new StringSelectMenuBuilder().setCustomId('slogs:search_event:'+key).setPlaceholder('Tipo de ocorrência').addOptions([{label:'Todos os eventos',value:'all',default:!query.event},...Object.entries(EVENTS[query.category]).map(([value,label])=>({label,value,default:query.event===value}))]));
+ else txt(c,'-# Escolha uma categoria para filtrar por tipo de ocorrência.');
  add(c,new UserSelectMenuBuilder().setCustomId('slogs:search_user:'+key).setPlaceholder('Membro ou responsável').setMaxValues(1));
  add(c,new ChannelSelectMenuBuilder().setCustomId('slogs:search_channel:'+key).setPlaceholder('Canal de origem').setMaxValues(1));
- txt(c,'**Filtros:** '+(query.category??'Todas categorias')+(query.user?' · <@'+query.user+'>':'')+(query.channel?' · <#'+query.channel+'>':'')+(query.event?' · '+query.event:'')+(query.protocol?' · '+query.protocol:'')+(query.days?' · '+query.days+' dias':''));
- add(c,btn('search_text:'+key,'Evento, data ou protocolo'),btn('results:'+key+':0','Ver resultados',ButtonStyle.Primary),btn('search','Limpar'),btn('home','Voltar'));return c;
+ txt(c,'**Filtros:** '+categoryLabel(query.category)+(query.user?' · <@'+query.user+'>':'')+(query.channel?' · <#'+query.channel+'>':'')+(query.event?' · '+eventLabel(query.category,query.event):'')+(query.protocol?' · '+query.protocol:'')+(query.days?' · '+query.days+' dias':''));
+ add(c,btn('search_text:'+key,'Período ou protocolo'),btn('results:'+key+':0','Ver resultados',ButtonStyle.Primary),btn('search','Limpar'),btn('home','Voltar'));return c;
 }
 async function results(i,key,page){
  const q=read(i,key);if(!q)throw Error('Pesquisa expirada.');
  const where={guildId:i.guildId,...(q.category?{category:q.category}:{}),...(q.user?{OR:[{targetId:q.user},{actorId:q.user}]}:{}),...(q.channel?{channelId:q.channel}:{}),...(q.event?{event:q.event}:{}),...(q.protocol?{id:q.protocol}:{}),...(q.days?{createdAt:{gte:new Date(Date.now()-q.days*86400000)}}:{})};
  const total=await prisma.superLogEntry.count({where});page=Math.max(0,Math.min(Number(page)||0,Math.max(0,Math.ceil(total/4)-1)));
  const entries=await prisma.superLogEntry.findMany({where,orderBy:[{createdAt:'desc'},{id:'desc'}],skip:page*4,take:4});
- const c=new ContainerBuilder();txt(c,'## Histórico de registros\n-# '+total+' resultados · Página '+(page+1)+'/'+Math.max(1,Math.ceil(total/4)));for(const r of entries){sep(c);renderLog(c,r,true);}if(!entries.length)txt(c,'Nenhum resultado.');else add(c,new StringSelectMenuBuilder().setCustomId('slogs:detail:'+key).setPlaceholder('Abrir registro completo').addOptions(entries.map(r=>({label:clean(r.title,95),value:r.id,description:r.id}))));
+ const c=new ContainerBuilder();txt(c,'## Histórico de registros\n-# '+total+' resultados · Página '+(page+1)+'/'+Math.max(1,Math.ceil(total/4)));for(const r of entries){sep(c);renderLog(c,r,true);}if(!entries.length)txt(c,'Nenhum resultado.');else add(c,new StringSelectMenuBuilder().setCustomId('slogs:detail:'+key).setPlaceholder('Abrir registro completo').addOptions(entries.map(r=>({label:clean(titleFor(r),95),value:r.id,description:r.id}))));
  add(c,btn('results:'+key+':'+(page-1),'Anterior').setDisabled(!page),btn('results:'+key+':'+(page+1),'Próxima').setDisabled((page+1)*4>=total),btn('search_edit:'+key,'Filtros'));return c;
 }
-async function stats(i){const c=new ContainerBuilder(),where={guildId:i.guildId,createdAt:{gte:new Date(Date.now()-7*86400000)}},counts=await prisma.superLogEntry.groupBy({by:['category'],where,_count:{_all:true}}),delivery=await prisma.superLogEntry.groupBy({by:['delivery'],where,_count:{_all:true}});txt(c,'## Estatísticas · últimos 7 dias\n'+(counts.map(r=>(CATEGORIES[r.category]?.[1]??r.category)+' · **'+r._count._all+'**').join('\n')||'Sem registros'));sep(c);txt(c,'**Publicação**\n'+(delivery.map(r=>r.delivery+' · '+r._count._all).join('\n')||'Sem registros'));add(c,btn('home','Voltar'));return c;}
+async function stats(i){const c=new ContainerBuilder(),where={guildId:i.guildId,createdAt:{gte:new Date(Date.now()-7*86400000)}},counts=await prisma.superLogEntry.groupBy({by:['category'],where,_count:{_all:true}}),delivery=await prisma.superLogEntry.groupBy({by:['delivery'],where,_count:{_all:true}});txt(c,'## Estatísticas · últimos 7 dias\n'+(counts.map(r=>(CATEGORIES[r.category]?.[1]??r.category)+' · **'+r._count._all+'**').join('\n')||'Sem registros'));sep(c);txt(c,'**Publicação**\n'+(delivery.map(r=>(DELIVERY[r.delivery]??'Situação desconhecida')+' · '+r._count._all).join('\n')||'Sem registros'));add(c,btn('home','Voltar'));return c;}
 export async function staffLogSearch(i,user){if(!admin(i))return i.reply({content:'A pesquisa de logs exige Gerenciar Servidor.',flags:MessageFlags.Ephemeral});await i.deferReply({flags:MessageFlags.Ephemeral});return i.editReply(payload(await searchMenu(i,{user})));}
 export async function handleSuperLogs(i){
  if(!admin(i))return i.reply({content:'A central exige Gerenciar Servidor.',flags:MessageFlags.Ephemeral});
  const [_,key,a,b]=i.customId.split(':');const fail=text=>i.followUp({content:text,flags:MessageFlags.Ephemeral});
  if(key==='search_text'){
   const q=read(i,a);if(!q)return i.reply({content:'Pesquisa expirada.',flags:MessageFlags.Ephemeral});
-  const m=new ModalBuilder().setCustomId('slogs:search_save:'+a).setTitle('Filtros avançados');for(const [id,label,val,max] of [['event','Evento (ex.: delete, case, balance)',q.event,40],['days','Últimos dias (1–90)',q.days?String(q.days):'',2],['protocol','Protocolo completo',q.protocol,64]]){const field=new TextInputBuilder().setCustomId(id).setLabel(label).setStyle(TextInputStyle.Short).setRequired(false).setMaxLength(max);if(val)field.setValue(val);m.addComponents(row(field));}return i.showModal(m);
+  const m=new ModalBuilder().setCustomId('slogs:search_save:'+a).setTitle('Filtros avançados');for(const [id,label,val,max] of [['days','Últimos dias (1–90)',q.days?String(q.days):'',2],['protocol','Protocolo completo',q.protocol,64]]){const field=new TextInputBuilder().setCustomId(id).setLabel(label).setStyle(TextInputStyle.Short).setRequired(false).setMaxLength(max);if(val)field.setValue(val);m.addComponents(row(field));}return i.showModal(m);
  }
  if(key==='home'&&!i.message?.flags?.has(MessageFlags.Ephemeral))await i.deferReply({flags:MessageFlags.Ephemeral});else await i.deferUpdate();
  try{
@@ -92,7 +95,7 @@ export async function handleSuperLogs(i){
   else if(['content','style','retention'].includes(key)){await change(v=>{if(key==='content')v.content=!v.content;else if(key==='style')v.style=v.style==='compact'?'detailed':'compact';else if([7,30,90].includes(Number(i.values[0])))v.retention=Number(i.values[0]);return v;});c=await privacy(i);}
   else if(key==='search')c=await searchMenu(i);
   else if(key==='search_edit'){const q=read(i,a);if(!q)return fail('Pesquisa expirada.');c=await searchMenu(i,q,a);}
-  else if(['search_cat','search_user','search_channel','search_save'].includes(key)){const q=read(i,a);if(!q)return fail('Pesquisa expirada.');if(key==='search_cat')q.category=i.values[0]==='all'?null:i.values[0];else if(key==='search_user')q.user=i.values[0];else if(key==='search_channel')q.channel=i.values[0];else{q.event=clean(i.fields.getTextInputValue('event'),40).trim()||null;q.protocol=clean(i.fields.getTextInputValue('protocol'),64).trim()||null;const d=Number(i.fields.getTextInputValue('days'));q.days=Number.isInteger(d)&&d>=1&&d<=90?d:null;}c=await searchMenu(i,q,a);}
+  else if(['search_cat','search_event','search_user','search_channel','search_save'].includes(key)){const q=read(i,a);if(!q)return fail('Pesquisa expirada.');if(key==='search_cat'){q.category=i.values[0]==='all'?null:i.values[0];q.event=null;}else if(key==='search_event'){q.event=Object.hasOwn(EVENTS[q.category]??{},i.values[0])?i.values[0]:null;}else if(key==='search_user')q.user=i.values[0];else if(key==='search_channel')q.channel=i.values[0];else{q.protocol=clean(i.fields.getTextInputValue('protocol'),64).trim()||null;const d=Number(i.fields.getTextInputValue('days'));q.days=Number.isInteger(d)&&d>=1&&d<=90?d:null;}c=await searchMenu(i,q,a);}
   else if(key==='results')c=await results(i,a,b);
   else if(key==='detail'){if(!read(i,a))return fail('Pesquisa expirada.');const record=await prisma.superLogEntry.findFirst({where:{guildId:i.guildId,id:i.values[0]}});if(!record)return fail('Registro não encontrado.');c=new ContainerBuilder();txt(c,'## Registro completo');sep(c);renderLog(c,record,false);add(c,btn('results:'+a+':0','Voltar aos resultados'));}
   else if(key==='stats')c=await stats(i);

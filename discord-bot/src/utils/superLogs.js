@@ -1,5 +1,6 @@
+import {auditTitle,titleFor,formatDetails,permissionNames,permissionChanges} from './superLogsLanguage.js';
 import {randomUUID} from 'node:crypto';
-import {ContainerBuilder,TextDisplayBuilder,SeparatorBuilder,MessageFlags,PermissionFlagsBits as P,AuditLogEvent} from 'discord.js';
+import {ContainerBuilder,TextDisplayBuilder,SeparatorBuilder,MessageFlags,PermissionFlagsBits as P} from 'discord.js';
 import prisma from '../database/client.js';
 import {CATEGORIES,EVENTS,configOf,enabledEvent,excluded,sourceIds,changed,safeContent,clean,groups,NO_MENTIONS} from './superLogsCore.js';
 const cache=new Map(),voice=new Map(),TTL=10_000;
@@ -34,8 +35,8 @@ export async function logEvent(guild,category,event,data={}){
 }
 export function renderLog(c,record,compact=false){
  const cat=CATEGORIES[record.category]??['📋',record.category];
- c.addTextDisplayComponents(new TextDisplayBuilder().setContent('### '+cat[0]+' '+clean(record.title,100)+'\n-# '+cat[1].toUpperCase()+' · <t:'+Math.floor(new Date(record.createdAt).getTime()/1000)+':F>'));
- const fields=[record.targetId?'**Membro/alvo:** <@'+record.targetId+'>':null,record.actorId?'**Responsável:** <@'+record.actorId+'>':null,record.channelId?'**Canal:** <#'+record.channelId+'>':null,...(Array.isArray(record.details)?record.details:[]).slice(0,compact?3:10).map(([k,v])=>'**'+clean(k,60)+':** '+clean(v,compact?140:450))].filter(Boolean);
+ c.addTextDisplayComponents(new TextDisplayBuilder().setContent('### '+cat[0]+' '+clean(titleFor(record),100)+'\n-# '+cat[1].toUpperCase()+' · <t:'+Math.floor(new Date(record.createdAt).getTime()/1000)+':F>'));
+ const fields=[record.targetId?'**'+(record.event==='transfer'?'Destinatário':record.category==='messages'?'Autor da mensagem':'Membro envolvido')+':** <@'+record.targetId+'>':null,record.actorId?'**'+(record.event==='transfer'?'Remetente':'Responsável')+':** <@'+record.actorId+'>':null,record.channelId?'**Canal de origem:** <#'+record.channelId+'>':null,...formatDetails(record,compact)].filter(Boolean);
  c.addTextDisplayComponents(new TextDisplayBuilder().setContent((fields.join('\n')||'Sem detalhes adicionais.').slice(0,compact?650:2400)+'\n-# Protocolo: '+record.id));
 }
 export function allowedDestination(guild,ch){return !!(ch&&ch.guildId===guild.id&&[0,5].includes(ch.type)&&ch.permissionsFor(guild.roles.everyone)?.has(P.ViewChannel)===false&&ch.permissionsFor(guild.members.me)?.has([P.ViewChannel,P.SendMessages]));}
@@ -71,10 +72,25 @@ async function purge(){
  try{const configs=await prisma.superLogConfig.findMany();for(const c of configs){const days=[7,30,90].includes(c.settings?.retention)?c.settings.retention:30;await prisma.superLogEntry.deleteMany({where:{guildId:c.guildId,createdAt:{lt:new Date(Date.now()-days*86400000)}}});}}catch(e){console.warn('[SUPER LOGS RETENTION]',e?.code??e?.name);}
 }
 const channelData=ch=>({channel:ch,fields:[['Nome',ch.name],['Tipo',ch.type],['ID',ch.id]]});
-const roleData=r=>({fields:[['Cargo',r.name],['ID',r.id],['Permissões',r.permissions?.bitfield?.toString()]]});
-const diffRole=(a,b)=>changed({name:a.name,color:a.hexColor,permissions:a.permissions?.bitfield,position:a.position,hoist:a.hoist,mentionable:a.mentionable},{name:b.name,color:b.hexColor,permissions:b.permissions?.bitfield,position:b.position,hoist:b.hoist,mentionable:b.mentionable},[['name','Nome'],['color','Cor'],['permissions','Permissões (bitfield)'],['position','Posição'],['hoist','Separado'],['mentionable','Mencionável']]);
-const overwrite=c=>[...(c.permissionOverwrites?.cache?.values()??[])].map(o=>o.id+':'+o.allow.bitfield+'/'+o.deny.bitfield).sort().join(', ');
-const diffChannel=(a,b)=>changed({...a,name:a.name,topic:a.topic,parentId:a.parentId,nsfw:a.nsfw,rateLimitPerUser:a.rateLimitPerUser,bitrate:a.bitrate,userLimit:a.userLimit,overwrites:overwrite(a)},{...b,name:b.name,topic:b.topic,parentId:b.parentId,nsfw:b.nsfw,rateLimitPerUser:b.rateLimitPerUser,bitrate:b.bitrate,userLimit:b.userLimit,overwrites:overwrite(b)},[['name','Nome'],['parentId','Categoria'],['nsfw','NSFW'],['rateLimitPerUser','Modo lento'],['bitrate','Bitrate'],['userLimit','Limite'],['overwrites','Permissões (allow/deny)']]);
+const roleData=r=>({fields:[['Cargo',r.name],['ID',r.id],['Permissões',permissionNames(r.permissions?.bitfield?.toString())]]});
+const diffRole=(a,b)=>[...changed({name:a.name,color:a.hexColor,permissions:a.permissions?.bitfield,position:a.position,hoist:a.hoist,mentionable:a.mentionable},{name:b.name,color:b.hexColor,permissions:b.permissions?.bitfield,position:b.position,hoist:b.hoist,mentionable:b.mentionable},[['name','Nome'],['color','Cor'],['position','Posição'],['hoist','Separado'],['mentionable','Mencionável']]),...permissionChanges(a.permissions?.bitfield?.toString(),b.permissions?.bitfield?.toString())];
+const overwrite=c=>new Map([...(c.permissionOverwrites?.cache?.values()??[])].map(o=>[o.id,o]));
+function channelPermissions(a,b){
+ const before=overwrite(a),after=overwrite(b),out=[];
+ for(const id of new Set([...before.keys(),...after.keys()])){
+  const x=before.get(id),y=after.get(id),type=(y??x)?.type===0?'@&':'@',target='<'+type+id+'>';
+  for(const [key,label] of [['allow','Permissões permitidas'],['deny','Permissões negadas']]){
+   const old=x?.[key]?.bitfield??0n,now=y?.[key]?.bitfield??0n;
+   if(old===now)continue;
+   const added=now&~old,removed=old&~now;
+   if(added)out.push([label+' · '+target,'Adicionadas: '+permissionNames(String(added))]);
+   if(removed)out.push([label+' · '+target,'Retiradas: '+permissionNames(String(removed))]);
+  }
+  if(!x||!y)out.push(['Regra de acesso',target+(y?' — adicionada':' — removida')]);
+ }
+ return out;
+}
+const diffChannel=(a,b)=>[...changed(a,b,[['name','Nome'],['parentId','Categoria'],['nsfw','NSFW'],['rateLimitPerUser','Modo lento'],['bitrate','Bitrate'],['userLimit','Limite']]),...channelPermissions(a,b)];
 const memberData=m=>({member:m,targetId:m.id,bot:m.user?.bot===true,fields:[['Conta',m.user?.username],['ID',m.id]]});
 const voiceKey=m=>m.guild.id+':'+m.id;
 const auditCategory=a=>[20,21,22,23,24,25,26,27].includes(a)?'moderation':[10,11,12,13,14,15,30,31,32,40,41,42,50,51,52,72,73,74,75,83,84,85,110,111,112,121,122,123,140,141,142,143,144,145,146].includes(a)?'security':'server';
@@ -89,12 +105,12 @@ export function registerSuperLogs(client){
   const added=[...b.roles.cache.keys()].filter(x=>!a.roles.cache.has(x)),removed=[...a.roles.cache.keys()].filter(x=>!b.roles.cache.has(x));
   if(added.length||removed.length)await logEvent(b.guild,'roles','member',{...memberData(b),title:'Cargos do membro alterados',fields:[['Adicionados',added.map(x=>'<@&'+x+'>').join(' ')||'—'],['Removidos',removed.map(x=>'<@&'+x+'>').join(' ')||'—']]});
   if(a.premiumSinceTimestamp!==b.premiumSinceTimestamp)await logEvent(b.guild,'benefits','boost',{...memberData(b),title:b.premiumSince?'Impulso iniciado/alterado':'Impulso encerrado'});
-  if(a.communicationDisabledUntilTimestamp!==b.communicationDisabledUntilTimestamp)await logEvent(b.guild,'moderation','timeout',{...memberData(b),fields:[['Até',b.communicationDisabledUntilTimestamp?'<t:'+Math.floor(b.communicationDisabledUntilTimestamp/1000)+':F>':'Sem timeout']]});
+  if(a.communicationDisabledUntilTimestamp!==b.communicationDisabledUntilTimestamp)await logEvent(b.guild,'moderation','timeout',{...memberData(b),fields:[['Até',b.communicationDisabledUntilTimestamp?'<t:'+Math.floor(b.communicationDisabledUntilTimestamp/1000)+':F>':'Sem silenciamento']]});
  });
  on('messageDelete',async m=>{if(!m.guild||m.author?.bot)return;const cfg=await logConfig(m.guild.id);return logEvent(m.guild,'messages','delete',{channel:m.channel,member:m.member,targetId:m.author?.id,title:'Mensagem excluída',fields:[['ID da mensagem',m.id],['Conteúdo',safeContent(m,cfg,publicSource(m.guild,m.channel))],['Anexos',m.partial?'Indisponível':String(m.attachments?.size??0)],['Responsável','Não identificado neste evento']]});});
  on('messageUpdate',async(a,b)=>{if(!b.guild||b.author?.bot||(!a.partial&&a.content===b.content&&a.attachments?.size===b.attachments?.size))return;const cfg=await logConfig(b.guild.id),pub=publicSource(b.guild,b.channel);return logEvent(b.guild,'messages','edit',{channel:b.channel,member:b.member,targetId:b.author?.id,title:'Mensagem editada',fields:[['ID',b.id],['Antes',safeContent(a,cfg,pub)],['Depois',safeContent(b,cfg,pub)],['Anexos',String(a.attachments?.size??'?')+' → '+String(b.attachments?.size??'?')]]});});
  on('messageDeleteBulk',(messages,ch)=>logEvent(ch.guild,'messages','bulk',{channel:ch,title:'Exclusão em massa',fields:[['Quantidade',messages.size],['Responsável','Não identificado neste evento']]}));
- on('voiceStateUpdate',async(a,b)=>{const m=b.member??a.member;if(!m||m.user.bot)return;const key=voiceKey(m),now=Date.now();if(a.channelId!==b.channelId){const start=voice.get(key);if(b.channelId){if(voice.size>20000)voice.clear();voice.set(key,now);}else voice.delete(key);const fields=[['Origem',a.channelId?'<#'+a.channelId+'>':'—'],['Destino',b.channelId?'<#'+b.channelId+'>':'—']];if(a.channelId)fields.push(['Duração no canal',start?Math.floor((now-start)/60000)+' min':'Indisponível (sessão anterior ao boot)']);await logEvent(m.guild,'voice',a.channelId?(b.channelId?'move':'leave'):'join',{...memberData(m),channel:b.channel??a.channel,fields});}else if(b.channelId){const fields=changed(a,b,[['selfMute','Microfone'],['selfDeaf','Áudio'],['serverMute','Mute servidor'],['serverDeaf','Deaf servidor'],['streaming','Transmissão'],['selfVideo','Câmera']]);if(fields.length)await logEvent(m.guild,'voice','state',{...memberData(m),channel:b.channel,fields});}});
+ on('voiceStateUpdate',async(a,b)=>{const m=b.member??a.member;if(!m||m.user.bot)return;const key=voiceKey(m),now=Date.now();if(a.channelId!==b.channelId){const start=voice.get(key);if(b.channelId){if(voice.size>20000)voice.clear();voice.set(key,now);}else voice.delete(key);const fields=[['Origem',a.channelId?'<#'+a.channelId+'>':'—'],['Destino',b.channelId?'<#'+b.channelId+'>':'—']];if(a.channelId)fields.push(['Duração no canal',start?Math.floor((now-start)/60000)+' min':'Indisponível (sessão iniciada antes de o bot conectar)']);await logEvent(m.guild,'voice',a.channelId?(b.channelId?'move':'leave'):'join',{...memberData(m),channel:b.channel??a.channel,fields});}else if(b.channelId){const fields=changed(a,b,[['selfMute','Microfone'],['selfDeaf','Áudio'],['serverMute','Mute servidor'],['serverDeaf','Deaf servidor'],['streaming','Transmissão'],['selfVideo','Câmera']]);if(fields.length)await logEvent(m.guild,'voice','state',{...memberData(m),channel:b.channel,fields});}});
  on('guildBanAdd',b=>logEvent(b.guild,'moderation','ban',{targetId:b.user.id,fields:[['Conta',b.user.username]]}));
  on('guildBanRemove',b=>logEvent(b.guild,'moderation','unban',{targetId:b.user.id,fields:[['Conta',b.user.username]]}));
  for(const [name,event] of [['roleCreate','create'],['roleDelete','delete']])on(name,r=>logEvent(r.guild,'roles',event,roleData(r)));
@@ -106,7 +122,7 @@ export function registerSuperLogs(client){
  on('guildUpdate',(a,b)=>{const fields=changed(a,b,[['name','Nome'],['icon','Ícone'],['banner','Banner'],['verificationLevel','Verificação'],['explicitContentFilter','Filtro'],['afkChannelId','Canal AFK'],['afkTimeout','Tempo AFK'],['ownerId','Proprietário']]);if(fields.length)return logEvent(b,'server','update',{fields});});
  for(const kind of ['emoji','sticker'])for(const action of ['Create','Delete','Update'])on(kind+action,(a,b)=>{const obj=action==='Update'?b:a;return logEvent(obj.guild,'server',kind,{title:kind+' · '+({Create:'criação',Delete:'exclusão',Update:'alteração'})[action],fields:[['Nome',obj.name],['ID',obj.id],...(action==='Update'?changed(a,b,[['name','Nome']]):[])]});});
  // Audit events are separate, precise Discord records, never guessed from nearby messages.
- on('guildAuditLogEntryCreate',(entry,guild)=>{const category=auditCategory(entry.action),targetId=category==='moderation'?entry.targetId:null;return logEvent(guild,category,'audit',{title:'Auditoria · '+(AuditLogEvent[entry.action]??entry.action),actorId:entry.executorId,targetId,channelId:entry.extra?.channel?.id??entry.extra?.channelId,fields:[['Alvo ID',entry.targetId??'—'],['Motivo',entry.reason??'Não informado'],['Auditoria ID',entry.id]]});});
+ on('guildAuditLogEntryCreate',(entry,guild)=>{const category=auditCategory(entry.action),targetId=category==='moderation'?entry.targetId:null;return logEvent(guild,category,'audit',{title:auditTitle(entry.action),actorId:entry.executorId,targetId,channelId:entry.extra?.channel?.id??entry.extra?.channelId,fields:[['Alvo ID',entry.targetId??'—'],['Motivo',entry.reason??'Não informado'],['Auditoria ID',entry.id]]});});
  on('error',e=>Promise.all([...client.guilds.cache.values()].map(g=>logEvent(g,'bot','error',{fields:[['Tipo',clean(e?.name,60)],['Código',clean(e?.code??'—',60)]]}))));
  client.once('clientReady',()=>{for(const g of client.guilds.cache.values())void logEvent(g,'bot','ready',{title:'Bot inicializado'});const timer=setInterval(()=>void drain(client),12_000);timer.unref?.();const retention=setInterval(()=>void purge(),3600000);retention.unref?.();void purge();});
 }
