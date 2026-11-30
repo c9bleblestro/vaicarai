@@ -1,3 +1,4 @@
+import {staffLogSearch} from './superLogsPanel.js';
 import {getTicketHours} from './ticketHours.js';
 import {parseTime,ticketHoursState} from './ticketHoursCore.js';
 import {ContainerBuilder,TextDisplayBuilder,SeparatorBuilder,SectionBuilder,ThumbnailBuilder,ActionRowBuilder,ButtonBuilder,ButtonStyle,UserSelectMenuBuilder,StringSelectMenuBuilder,ModalBuilder,TextInputBuilder,TextInputStyle,MessageFlags,PermissionFlagsBits as P,ChannelType} from 'discord.js';
@@ -66,6 +67,7 @@ async function memberPanel(i,id){
  const options=[['warn',P.ModerateMembers],['unwarn',P.ModerateMembers],['mute',P.ModerateMembers],['unmute',P.ModerateMembers],['kick',P.KickMembers],['ban',P.BanMembers]].filter(([,p])=>permission(i,p)).map(([value])=>({label:labels[value],value}));
  if(options.length)add(c,new StringSelectMenuBuilder().setCustomId('staff:punish:'+id).setPlaceholder('Aplicar ou remover punição').addOptions(options));
  add(c,btn('memberhistory:'+id,'Histórico'),btn('note:'+id,'Adicionar nota'),btn('refresh:'+id,'Atualizar'),btn('search','Buscar outro'));
+ if(permission(i,P.ManageGuild))add(c,btn('superlogs:'+id,'SUPER LOGS'));
  return c;
 }
 async function overview(i){
@@ -148,6 +150,7 @@ function reasonInput(label='Motivo'){return new TextInputBuilder().setCustomId('
 export async function handleStaffInteraction(i){
  if(!i.guildId||!await canAccessStaff(i))return i.reply({content:'Esta central é exclusiva da staff autorizada.',flags:MessageFlags.Ephemeral,allowedMentions:NO_MENTIONS});
  const [_,key,id,page]=i.customId.split(':');
+ if(key==='superlogs'&&i.isButton())return staffLogSearch(i,id);
  const fixed=['member','overview','history','team','activity','help'].includes(key)&&!i.message?.flags?.has(MessageFlags.Ephemeral);
  if(fixed){const current=await cfg(i.guildId);if(current?.messageId!==i.message?.id||current.channelId!==i.channelId)return i.reply({content:'Este painel foi substituído.',flags:MessageFlags.Ephemeral});}
  if(key==='ticket_hours_edit'&&i.isButton()){

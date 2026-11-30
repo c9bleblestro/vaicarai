@@ -956,3 +956,26 @@ model TicketHoursConfig {
   updatedBy String?
   updatedAt DateTime @updatedAt
 }
+
+model SuperLogConfig {
+ guildId String @id
+ settings Json
+}
+model SuperLogEntry {
+ id String @id
+ guildId String
+ category String
+ event String
+ title String
+ targetId String?
+ actorId String?
+ channelId String?
+ details Json
+ delivery String @default("pending")
+ createdAt DateTime @default(now())
+ @@index([guildId, createdAt])
+ @@index([guildId, category, createdAt])
+ @@index([guildId, targetId, createdAt])
+ @@index([guildId, actorId, createdAt])
+ @@index([delivery, createdAt])
+}

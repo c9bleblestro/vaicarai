@@ -1,3 +1,4 @@
+import {handleSuperLogs} from '../utils/superLogsPanel.js';
 import {getTicketAvailability} from '../utils/ticketHours.js';
 import {handleStaffInteraction} from '../utils/staffPanel.js';
 import {handleAutomationInteraction} from '../utils/automationPanel.js';
@@ -630,6 +631,7 @@ export default {
         }
       }
 
+      if (interaction.customId?.startsWith('slogs:')) return handleSuperLogs(interaction);
       if (interaction.customId?.startsWith('staff:')) return handleStaffInteraction(interaction);
       if (interaction.customId?.startsWith('auto:')) return handleAutomationInteraction(interaction);
       if ((interaction.isButton() || interaction.isModalSubmit() || interaction.isStringSelectMenu()) && interaction.customId?.startsWith('profile_studio:')) return handleProfileStudio(interaction);

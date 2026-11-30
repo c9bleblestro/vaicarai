@@ -1,3 +1,4 @@
+import {logEvent} from './superLogs.js';
 import { PermissionFlagsBits } from 'discord.js';
 import prisma from '../database/client.js';
 import { isOpenTicketOwner } from './ticketPermissions.js';
@@ -145,7 +146,8 @@ export async function enforceAntiLink(message, cfg) {
       setTimeout(() => warning.delete().catch(() => {}), 8_000);
     }).catch(() => {});
   }
-  if (cfg.antiLinkLogChannel) {
+  const superLogged=await logEvent(message.guild,'security','antilink',{member:message.member,targetId:message.author.id,channel:message.channel,title:'Link bloqueado',fields:[['Categoria',detected.category],['Ação configurada',action],['Exclusão',deleted?'Concluída':'Falhou']]});
+  if (cfg.antiLinkLogChannel && !superLogged) {
     const channel = message.guild.channels.cache.get(cfg.antiLinkLogChannel)
       ?? await message.guild.channels.fetch(cfg.antiLinkLogChannel).catch(() => null);
     await channel?.send(`**Anti-link** · ${message.author.tag} em <#${message.channelId}> · ${detected.category}\n${detected.url}`).catch(() => {});

@@ -18,6 +18,8 @@ if (process.env.REPL_ID && !railwayMarkers.length) {
 
 import { Client, GatewayIntentBits, Partials, Collection } from 'discord.js';
 import { loadCommands } from './utils/loader.js';
+import {registerSuperLogs} from './utils/superLogs.js';
+import {ensureSuperLogsSchema} from './utils/superLogsSchema.js';
 import { ensureStaffAutomationSchema, ensureAntiLinkSchema, ensureCallRankSchema, ensureMarriageSchema, ensureChatLevelSchema, ensureInteractionStreakSchema, ensureTicketInviteTemplateSchema, ensureReactionTriggerSchema, ensureCommunityRadioSchema, ensureProfileStudioSchema, ensurePetLifeSchema, ensureInstaVoteSchema } from './database/client.js';
 import { migrateIllustratedPetCatalog } from './utils/petCatalogV2.js';
 import { ensureCommandFine } from './utils/commandFine.js';
@@ -32,6 +34,8 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const client = new Client({
   intents: [
     GatewayIntentBits.Guilds,
+    GatewayIntentBits.GuildModeration,
+    GatewayIntentBits.GuildInvites,
     GatewayIntentBits.GuildMessages,
     GatewayIntentBits.GuildMembers,
     GatewayIntentBits.GuildVoiceStates,
@@ -92,6 +96,7 @@ process.on('uncaughtException',  err    => console.error('[UNCAUGHT EXCEPTION]',
     try { await applyRequestedCoupleStreakAdjustment(); }
     catch (error) { console.warn('[FOGUINHO AJUSTE]', error?.message ?? error); }
     await ensureCommandFine();
+    await ensureSuperLogsSchema().catch(e=>console.warn('[SUPER LOGS SCHEMA]',e?.code??e?.name));
     await loadCommands(client);
 
     const eventsDir = path.join(__dirname, 'events');
@@ -101,6 +106,7 @@ process.on('uncaughtException',  err    => console.error('[UNCAUGHT EXCEPTION]',
       else          client.on(ev.name,   (...args) => ev.execute(...args, client));
     }
 
+    registerSuperLogs(client);
     await client.login(process.env.DISCORD_TOKEN);
   } catch (error) {
     console.error('[BOOT FATAL] O bot não conseguiu iniciar:', error);
