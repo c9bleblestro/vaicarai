@@ -34,3 +34,12 @@ export function dailyOrders(fish,day,guildId,userId){
  let hash=2166136261;for(const ch of guildId+':'+userId+':'+day)hash=Math.imul(hash^ch.charCodeAt(0),16777619)>>>0;
  return [...pool].map((x,i)=>({fish:x,sort:Math.imul(hash^(i+1),2654435761)>>>0})).sort((a,b)=>a.sort-b.sort).slice(0,3).map(({fish},i)=>({fish,quantity:fish.rarity<1?5:fish.rarity<1.5?3:2,key:fish.key}));
 }
+
+export function legendaryClue(target,round=1){
+ const choices=['left','center','right'];if(!choices.includes(target))return null;
+ // Clues eliminate one wrong position; they never identify the right one.
+ const wrong=choices.filter(x=>x!==target);return wrong[(choices.indexOf(target)+round)%wrong.length];
+}
+export function lineCooldown(base,condition,lastTechnique,currentTechnique){
+ return Math.floor(base*(condition??1)*Math.max(technique(lastTechnique).cooldown,technique(currentTechnique).cooldown));
+}

@@ -323,7 +323,7 @@ const panel=c=>({components:[c],flags:MessageFlags.IsComponentsV2,allowedMention
 const money=n=>formatCoins(n)+' coins';
 const timer=t=>'<t:'+Math.floor(new Date(t).getTime()/1000)+':R>';
 const bid=(owner,action,key='')=>'biz:'+owner+':'+action+(key?':'+key:'');
-async function startContract(userId,guildId,key,contractKey){
+export async function startContract(userId,guildId,key,contractKey){
  return withTransaction(async tx=>{
   const def=getBusiness(key),contract=CONTRACTS.find(x=>x.key===contractKey);
   const b=await tx.business.findUnique({where:{userId_guildId_businessKey:{userId,guildId,businessKey:key}}});
@@ -341,7 +341,7 @@ async function startContract(userId,guildId,key,contractKey){
   return 'Contrato iniciado! Receita garantida de '+money(q.reward)+' quando concluir.';
  });
 }
-async function claimContract(userId,guildId,key){
+export async function claimContract(userId,guildId,key){
  return withTransaction(async tx=>{
   const b=await tx.business.findUnique({where:{userId_guildId_businessKey:{userId,guildId,businessKey:key}}});
   if(!b?.contractKey)return 'Não há contrato pendente.';
@@ -362,7 +362,7 @@ async function businessPanel(userId,guildId,page='home',key='',notice=''){
   const income=businesses.reduce((n,b)=>n+calculateBusinessIncome(b,now).incomePerHour,0),pending=businesses.reduce((n,b)=>n+calculateBusinessIncome(b,now).amount,0);
   line(c,'**Patrimônio:** '+businesses.length+'/'+BUSINESS_DEFS.length+' empresas\n**Saldo disponível:** '+money(totalCoins(eco))+'\n**Renda passiva:** '+money(income)+'/h\n**Lucro disponível:** '+money(pending)+'\n**Contratos concluídos:** '+businesses.reduce((n,b)=>n+b.contractsDone,0));
   sep(c);line(c,businesses.length?businesses.map(b=>{const d=getBusiness(b.businessKey);return (d?.emoji??'🏢')+' **'+(d?.name??b.businessKey)+'** · Nv. '+b.level+(b.contractKey?' · '+(b.contractEndsAt?.getTime()<=now?'Contrato pronto':'Em contrato'):'');}).join('\n'):'Comece comprando sua primeira empresa no mercado.');
-  if(businesses.length)row(c,new StringSelectMenuBuilder().setCustomId(bid(userId,'manage')).setPlaceholder('Gerenciar uma empresa').addOptions(businesses.filter(b=>getBusiness(b.businessKey)).map(b=>({label:getBusiness(b.businessKey).name,value:b.businessKey,emoji:getBusiness(b.businessKey).emoji}))));
+  if(businesses.some(b=>getBusiness(b.businessKey)))row(c,new StringSelectMenuBuilder().setCustomId(bid(userId,'manage')).setPlaceholder('Gerenciar uma empresa').addOptions(businesses.filter(b=>getBusiness(b.businessKey)).map(b=>({label:getBusiness(b.businessKey).name,value:b.businessKey,emoji:getBusiness(b.businessKey).emoji}))));
   row(c,B(bid(userId,'store'),'Mercado',ButtonStyle.Primary),B(bid(userId,'collect'),'Coletar lucros').setDisabled(!pending),B(bid(userId,'rank'),'Ranking'),B(bid(userId,'home'),'Atualizar'));
  }else if(page==='store'){
   header('🛒 Mercado empresarial','Invista e amplie seu patrimônio');
@@ -376,7 +376,7 @@ async function businessPanel(userId,guildId,page='home',key='',notice=''){
   const d=getBusiness(key),b=owned.get(key);if(!d)return businessPanel(userId,guildId,'home','','Empresa indisponível.');
   header(d.emoji+' '+d.name,b?'Gestão da empresa':'Oportunidade de investimento');
   if(!b){line(c,d.description+'\n**Preço:** '+money(d.price)+'\n**Renda inicial:** '+money(d.incomePerHour)+'/h');row(c,B(bid(userId,'buy',key),'Confirmar compra',ButtonStyle.Success),B(bid(userId,'store'),'Voltar'));return panel(c);}
-  const income=calculateBusinessIncome(b,now);line(c,'**Nível:** '+b.level+'/'+BUSINESS_MAX_LEVEL+'\n**Renda:** '+money(income.incomePerHour)+'/h\n**Lucro acumulado:** '+money(income.amount)+'\n**Contratos concluídos:** '+b.contractsDone);
+  const income=calculateBusinessIncome(b,now);line(c,'**Nível:** '+b.level+'/'+BUSINESS_MAX_LEVEL+'\n**Renda:** '+money(income.incomePerHour)+'/h\n**Lucro acumulado:** '+money(income.amount)+'\n**Armazenamento:** '+Math.min(100,Math.floor(income.amount/(income.incomePerHour*BUSINESS_STORAGE_HOURS)*100))+'% das 24h\n**Contratos concluídos:** '+b.contractsDone);
   sep(c);if(b.contractKey){const contract=CONTRACTS.find(x=>x.key===b.contractKey);line(c,'**Contrato atual:** '+(contract?.name??'Contrato comercial')+'\n**Pagamento:** '+money(b.contractReward)+'\n**Entrega:** '+timer(b.contractEndsAt));row(c,B(bid(userId,'claim',key),'Receber contrato',ButtonStyle.Success).setDisabled(b.contractEndsAt?.getTime()>now));}
   else{
    const daily=await prisma.businessContractDay.findUnique({where:{guildId_userId_businessKey_day:{guildId,userId,businessKey:key,day:dayKey(now)}}});
@@ -429,7 +429,7 @@ const cmdEmpresa = {
   async execute(interaction) {
     if(!interaction.guildId)return interaction.reply({content:'Use em um servidor.',flags:MessageFlags.Ephemeral});
     const action = interaction.options.getString('acao');
-    if(!action||action==='minhas'||action==='loja')return interaction.reply({...await businessPanel(interaction.user.id,interaction.guildId,action==='loja'?'store':'home'),flags:MessageFlags.IsComponentsV2|MessageFlags.Ephemeral});
+    if(!action||action==='minhas'||action==='loja'){await interaction.deferReply({flags:MessageFlags.Ephemeral});return interaction.editReply(await businessPanel(interaction.user.id,interaction.guildId,action==='loja'?'store':'home'));}
     return executeBusiness({
       userId: interaction.user.id,
       guildId: interaction.guildId,

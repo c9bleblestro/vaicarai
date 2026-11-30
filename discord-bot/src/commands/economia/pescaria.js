@@ -16,7 +16,7 @@ import {
 } from 'discord.js';
 import prisma from '../../database/client.js';
 import {economyTransaction} from '../../utils/economyExpansion.js';
-import {BOATS,TECHNIQUES,boatIndex,canReach,fishingRank,technique,dailyOrders,dayKey,orderQuote} from '../../utils/economyExpansionCore.js';
+import {BOATS,TECHNIQUES,boatIndex,canReach,fishingRank,technique,dailyOrders,dayKey,orderQuote,legendaryClue,lineCooldown} from '../../utils/economyExpansionCore.js';
 import { spendCoins } from '../../utils/economyFunds.js';
 import { getEmoji } from '../../utils/emojiManager.js';
 import { composeFishingArtwork, composeFishingScene } from '../../utils/fishingArtwork.js';
@@ -608,7 +608,7 @@ async function catchFish(userId, guildId, canBypassCooldown = false, requestedSp
       });
     }
     const elapsed = now - (profile.lastFishing?.getTime() ?? 0);
-    const cooldown = Math.floor(FISH_CD * (condition.cooldownMultiplier ?? 1) * style.cooldown);
+    const cooldown = lineCooldown(FISH_CD,condition.cooldownMultiplier,profile.lastTechniqueKey,style.key);
     if (!canBypassCooldown && elapsed < cooldown) {
       const error = new Error('cooldown');
       error.remaining = cooldown - elapsed;
@@ -632,6 +632,7 @@ async function catchFish(userId, guildId, canBypassCooldown = false, requestedSp
     if (outcome.type === 'treasure') outcome.treasure = chooseTreasure();
     const updateData = {
       lastFishing: new Date(now),
+      lastTechniqueKey:style.key,
       sealBlessing: false,
       selectedSpotKey: spot.key,
       ...missionUpdateData(profile, userId, guildId, outcome, now),
@@ -769,12 +770,13 @@ function buildCollectionText(catches) {
   const lines = FISH
     .filter(fish => !fish.legacy || owned.has(fish.key))
     .map(fish => owned.has(fish.key)
-      ? `✅ ${fishEmoji(fish)} **${fish.name}** × **${owned.get(fish.key)}** — ${decorateFishReferences(fish.description)}`
+      ? `✅ ${fishEmoji(fish)} **${fish.name}** · ${owned.get(fish.key)>0?'No inventário: '+owned.get(fish.key):'Já descoberto'} — ${decorateFishReferences(fish.description)}`
       : `⬜ ??? **${fish.name}** — ainda não descoberto`);
   const discovered = FISH.filter(fish => owned.has(fish.key)).length;
+  const collectionSize=FISH.filter(fish=>!fish.legacy||owned.has(fish.key)).length;
   return (
     `## 📖 Livro de pesca\n` +
-    `Você descobriu **${discovered}/${FISH.length}** espécies e troféus.\n\n` +
+    `Você descobriu **${discovered}/${collectionSize}** espécies e troféus.\n\n` +
     lines.join('\n')
   );
 }
@@ -980,7 +982,11 @@ export async function buildFishingPanelPayload(userId, guildId, notice = '') {
     new ButtonBuilder().setCustomId('fish_panel').setLabel('Atualizar').setEmoji('🔄').setStyle(ButtonStyle.Secondary),
   );
   const expansion=new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('fish_v2:'+userId+':boats').setLabel('Embarcações').setEmoji('🚢').setStyle(ButtonStyle.Secondary),new ButtonBuilder().setCustomId('fish_v2:'+userId+':orders').setLabel('Encomendas').setEmoji('📦').setStyle(ButtonStyle.Secondary),new ButtonBuilder().setCustomId('fish_v2:'+userId+':techniques').setLabel('Técnicas').setEmoji('🎯').setStyle(ButtonStyle.Secondary));
-  return { components: [container, buttons, secondaryButtons,expansion], flags: MessageFlags.IsComponentsV2 };
+  try{
+    const art=await composeFishingScene(spot.scene);
+    container.addMediaGalleryComponents(new MediaGalleryBuilder().addItems(new MediaGalleryItemBuilder().setURL('attachment://fishing-port.png')));
+    return {components:[container,buttons,secondaryButtons,expansion],files:[new AttachmentBuilder(art,{name:'fishing-port.png'})],attachments:[],flags:MessageFlags.IsComponentsV2};
+  }catch(error){console.warn('[FISH PORT ART]',error?.code??error?.name);return {components:[container,buttons,secondaryButtons,expansion],attachments:[],flags:MessageFlags.IsComponentsV2};}
 }
 
 export const buildFishingShopPayload = buildFishingPanelPayload;
@@ -1204,7 +1210,8 @@ export async function handleFishingInteraction(interaction) {
   }
 
   if (customId === 'fish_panel' || customId === 'fish_shop') {
-    return interaction.update(await buildFishingPanelPayload(userId, guildId));
+    await interaction.deferUpdate();
+    return interaction.editReply(await buildFishingPanelPayload(userId, guildId));
   }
 
   if (customId === 'fish_cast') {
@@ -1442,10 +1449,10 @@ function sharkBattlePayload({ hp, reward, defeated = false }) {
   };
 }
 
-function legendaryBattlePayload(round) {
+function legendaryBattlePayload(round,target=null) {
   const roundText = round > LEGENDARY_ROUNDS
     ? 'A carpa foi fisgada!'
-    : `**Rodada ${round}/${LEGENDARY_ROUNDS}** — escolha onde a carpa vai morder:`;
+    : `**Rodada ${round}/${LEGENDARY_ROUNDS}** — escolha onde a carpa vai morder:` + (legendaryClue(target,round)?`\n🌊 **Pista:** não há movimento ${ {left:'à esquerda',center:'no centro',right:'à direita'}[legendaryClue(target,round)]}. Observe as duas posições restantes.`:'');
   const choices = new ActionRowBuilder().addComponents(
     new ButtonBuilder()
       .setCustomId('fish_legendary_choice:left')
@@ -1543,14 +1550,15 @@ async function handleLegendaryChoice(interaction, choice) {
     }
 
     if (profile.legendaryBattleRound < LEGENDARY_ROUNDS) {
+      const nextChoice=LEGENDARY_CHOICES[Math.floor(Math.random()*LEGENDARY_CHOICES.length)];
       await tx.fishingProfile.update({
         where: { userId_guildId: { userId, guildId } },
         data: {
           legendaryBattleRound: { increment: 1 },
-          legendaryBattleChoice: LEGENDARY_CHOICES[Math.floor(Math.random() * LEGENDARY_CHOICES.length)],
+          legendaryBattleChoice: nextChoice,
         },
       });
-      return { status: 'round', round: profile.legendaryBattleRound + 1 };
+      return { status: 'round', round: profile.legendaryBattleRound + 1,target:nextChoice };
     }
 
     await tx.fishingProfile.update({
@@ -1591,7 +1599,7 @@ async function handleLegendaryChoice(interaction, choice) {
     ));
   }
   if (result.status === 'round') {
-    const battle = legendaryBattlePayload(result.round);
+    const battle = legendaryBattlePayload(result.round,result.target);
     return interaction.update(await fishingArtworkPayload(
       `${battle.text}\n\n${FISH_LEGENDARY()} Boa! A carpa mordeu a isca. Tente a próxima rodada.`,
       battle.artwork,
@@ -1843,7 +1851,7 @@ async function executeFishing(userId, guildId, canBypassCooldown, reply, request
       ));
     }
     if (outcome.type === 'legendary') {
-      const battle = legendaryBattlePayload(1);
+      const battle = legendaryBattlePayload(1,outcome.choice);
       return reply(await fishingArtworkPayload(`${battle.text}\n\n${contextText}`, battle.artwork, battle.components, { large: true, scene: spot.scene }));
     }
     if (outcome.type === 'angry_shark') {
@@ -1933,20 +1941,22 @@ const cmdPescar = {
   aliases: ['pesca', 'pescaria', 'fishing'],
 
   async execute(interaction) {
+    if(!interaction.guildId)return interaction.reply({content:'Use a pescaria em um servidor.',flags:MessageFlags.Ephemeral});
     const spotKey = interaction.options.getString('ponto');
+    await interaction.deferReply({flags:MessageFlags.Ephemeral});
     if (spotKey) {
-      if(!canReach((await getFishingProfile(interaction.user.id,interaction.guildId)).boatKey,getFishingSpot(spotKey)))return interaction.reply(fishingError('Este ponto exige uma embarcação maior.'));
+      if(!canReach((await getFishingProfile(interaction.user.id,interaction.guildId)).boatKey,getFishingSpot(spotKey)))return interaction.editReply(fishingUpdateError('Este ponto exige uma embarcação maior.'));
       await prisma.fishingProfile.upsert({
         where: { userId_guildId: { userId: interaction.user.id, guildId: interaction.guildId } },
         create: { userId: interaction.user.id, guildId: interaction.guildId, selectedSpotKey: spotKey },
         update: { selectedSpotKey: spotKey },
       });
     }
-    return interaction.reply({...await buildFishingPanelPayload(
+    return interaction.editReply(await buildFishingPanelPayload(
       interaction.user.id,
       interaction.guildId,
       spotKey ? `Ponto salvo: ${getFishingSpot(spotKey).name}. Use "Lançar linha" para pescar.` : '',
-    ),flags:MessageFlags.IsComponentsV2|MessageFlags.Ephemeral});
+    ));
   },
 
   async executePrefix(message, args) {

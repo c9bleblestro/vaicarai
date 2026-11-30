@@ -412,6 +412,7 @@ model FishingProfile {
   rodKey                   String    @default("bambu")
   boatKey String @default("margem")
   techniqueKey String @default("equilibrada")
+  lastTechniqueKey String @default("equilibrada")
   orderDay String?
   ordersDone Int @default(0)
   activeBaitKey            String?
