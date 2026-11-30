@@ -1,5 +1,6 @@
 import { Prisma } from '@prisma/client';
-import { SlashCommandBuilder,ContainerBuilder,TextDisplayBuilder,SeparatorBuilder,ButtonBuilder,ButtonStyle,ActionRowBuilder,StringSelectMenuBuilder,MessageFlags } from 'discord.js';
+import { SlashCommandBuilder,ContainerBuilder,TextDisplayBuilder,SeparatorBuilder,ButtonBuilder,ButtonStyle,ActionRowBuilder,StringSelectMenuBuilder,MessageFlags,SectionBuilder,ThumbnailBuilder,AttachmentBuilder } from 'discord.js';
+import {businessThumbnail} from '../../utils/businessArtwork.js';
 import { CONTRACTS,contractQuote,dayKey } from '../../utils/economyExpansionCore.js';
 import prisma from '../../database/client.js';
 import { spendCoins, totalCoins } from '../../utils/economyFunds.js';
@@ -352,42 +353,55 @@ export async function claimContract(userId,guildId,key){
   return 'Contrato entregue! +'+money(reward)+' na carteira.';
  });
 }
+// One thumbnail, at most a few lines of metrics; all actions remain native Discord components.
 async function businessPanel(userId,guildId,page='home',key='',notice=''){
- const businesses=await listBusinesses(userId,guildId),eco=await prisma.economy.findUnique({where:{userId_guildId:{userId,guildId}}});
- const c=new ContainerBuilder(),owned=new Map(businesses.map(b=>[b.businessKey,b])),now=Date.now();
- const header=(title,desc)=>{line(c,'## '+title+'\n-# MIDAS BUSINESS • '+desc+(notice?'\n\n**'+notice+'**':''));sep(c);};
+ const [businesses,eco]=await Promise.all([listBusinesses(userId,guildId),prisma.economy.findUnique({where:{userId_guildId:{userId,guildId}}})]);
+ const c=new ContainerBuilder(),owned=new Map(businesses.map(b=>[b.businessKey,b])),now=Date.now(),files=[];
+ const validBusinesses=businesses.filter(b=>getBusiness(b.businessKey));
+ const header=async(title,body,art=null)=>{
+  const text='## '+title+'\n'+body;
+  if(art){try{const data=await businessThumbnail(art);files.push(new AttachmentBuilder(data,{name:'business-thumb.png'}));c.addSectionComponents(new SectionBuilder().addTextDisplayComponents(new TextDisplayBuilder().setContent(text)).setThumbnailAccessory(new ThumbnailBuilder().setURL('attachment://business-thumb.png').setDescription('Ilustração da empresa')));}catch(e){console.warn('[BUSINESS ART]',e?.name);line(c,text);}}
+  else line(c,text);
+  if(notice)line(c,'-# '+notice);
+ };
  const back=()=>row(c,B(bid(userId,'home'),'Voltar'));
+ const finish=()=>({...panel(c),files,attachments:[]});
  if(page==='home'){
-  header('🏢 Midas Business','Seu império empresarial');
   const income=businesses.reduce((n,b)=>n+calculateBusinessIncome(b,now).incomePerHour,0),pending=businesses.reduce((n,b)=>n+calculateBusinessIncome(b,now).amount,0);
-  line(c,'**Patrimônio:** '+businesses.length+'/'+BUSINESS_DEFS.length+' empresas\n**Saldo disponível:** '+money(totalCoins(eco))+'\n**Renda passiva:** '+money(income)+'/h\n**Lucro disponível:** '+money(pending)+'\n**Contratos concluídos:** '+businesses.reduce((n,b)=>n+b.contractsDone,0));
-  sep(c);line(c,businesses.length?businesses.map(b=>{const d=getBusiness(b.businessKey);return (d?.emoji??'🏢')+' **'+(d?.name??b.businessKey)+'** · Nv. '+b.level+(b.contractKey?' · '+(b.contractEndsAt?.getTime()<=now?'Contrato pronto':'Em contrato'):'');}).join('\n'):'Comece comprando sua primeira empresa no mercado.');
-  if(businesses.some(b=>getBusiness(b.businessKey)))row(c,new StringSelectMenuBuilder().setCustomId(bid(userId,'manage')).setPlaceholder('Gerenciar uma empresa').addOptions(businesses.filter(b=>getBusiness(b.businessKey)).map(b=>({label:getBusiness(b.businessKey).name,value:b.businessKey,emoji:getBusiness(b.businessKey).emoji}))));
-  row(c,B(bid(userId,'store'),'Mercado',ButtonStyle.Primary),B(bid(userId,'collect'),'Coletar lucros').setDisabled(!pending),B(bid(userId,'rank'),'Ranking'),B(bid(userId,'home'),'Atualizar'));
+  const ready=businesses.filter(b=>b.contractKey&&b.contractEndsAt?.getTime()<=now).length;
+  await header('Midas Business','-# Seu império empresarial\n**'+money(pending)+'** disponíveis para coletar\n'+money(income)+'/h · '+businesses.length+'/'+BUSINESS_DEFS.length+' empresas\n-# Saldo: '+money(totalCoins(eco))+(ready?' · '+ready+' contrato(s) pronto(s)':''),'home');
+  if(validBusinesses.length)row(c,new StringSelectMenuBuilder().setCustomId(bid(userId,'manage')).setPlaceholder('Minhas empresas').addOptions(validBusinesses.map(b=>({label:getBusiness(b.businessKey).name,value:b.businessKey,emoji:getBusiness(b.businessKey).emoji,description:'Nível '+b.level+(b.contractKey?' · '+(b.contractEndsAt?.getTime()<=now?'Contrato pronto':'Em contrato'):' · '+money(calculateBusinessIncome(b,now).amount)+' disponíveis')}))));
+  row(c,B(bid(userId,'store'),'Mercado',ButtonStyle.Primary),B(bid(userId,'collect'),'Coletar').setDisabled(!pending),B(bid(userId,'rank'),'Ranking'),B(bid(userId,'home'),'Atualizar'));
  }else if(page==='store'){
-  header('🛒 Mercado empresarial','Invista e amplie seu patrimônio');
-  line(c,BUSINESS_DEFS.map(d=>d.emoji+' **'+d.name+'** · '+money(d.price)+'\n-# '+money(d.incomePerHour)+'/h'+(owned.has(d.key)?' · Já possui':'')).join('\n'));
-  const available=BUSINESS_DEFS.filter(d=>!owned.has(d.key));if(available.length)row(c,new StringSelectMenuBuilder().setCustomId(bid(userId,'inspect')).setPlaceholder('Escolher empresa para comprar').addOptions(available.map(d=>({label:d.name,value:d.key,emoji:d.emoji,description:money(d.price)}))));back();
+  const available=[...BUSINESS_DEFS].filter(d=>!owned.has(d.key)).sort((a,b)=>a.price-b.price);
+  await header('Mercado empresarial','**'+available.length+' negócios disponíveis**\n-# Saldo: '+money(totalCoins(eco))+'\n'+(available.length?'Selecione uma empresa para conferir os detalhes.':'Você já possui todos os negócios.'),'store');
+  if(available.length)row(c,new StringSelectMenuBuilder().setCustomId(bid(userId,'inspect')).setPlaceholder('Escolher empresa').addOptions(available.map(d=>({label:d.name,value:d.key,emoji:d.emoji,description:money(d.price)+' · '+money(d.incomePerHour)+'/h'}))));back();
  }else if(page==='rank'){
-  header('🏆 Ranking empresarial','Receita total registrada nas empresas atuais');
   const top=await prisma.business.groupBy({by:['userId'],where:{guildId},_sum:{totalEarned:true},orderBy:{_sum:{totalEarned:'desc'}},take:10});
-  line(c,top.length?top.map((x,i)=>(i+1)+'. <@'+x.userId+'> · '+money(x._sum.totalEarned??0)).join('\n'):'Nenhuma empresa registrada.');back();
+  await header('Ranking empresarial','-# Receita registrada nas empresas atuais\n'+(top.length?top.map((x,i)=>(i+1)+'. <@'+x.userId+'> · '+money(x._sum.totalEarned??0)).join('\n'):'Nenhuma empresa registrada.'));back();
  }else{
   const d=getBusiness(key),b=owned.get(key);if(!d)return businessPanel(userId,guildId,'home','','Empresa indisponível.');
-  header(d.emoji+' '+d.name,b?'Gestão da empresa':'Oportunidade de investimento');
-  if(!b){line(c,d.description+'\n**Preço:** '+money(d.price)+'\n**Renda inicial:** '+money(d.incomePerHour)+'/h');row(c,B(bid(userId,'buy',key),'Confirmar compra',ButtonStyle.Success),B(bid(userId,'store'),'Voltar'));return panel(c);}
-  const income=calculateBusinessIncome(b,now);line(c,'**Nível:** '+b.level+'/'+BUSINESS_MAX_LEVEL+'\n**Renda:** '+money(income.incomePerHour)+'/h\n**Lucro acumulado:** '+money(income.amount)+'\n**Armazenamento:** '+Math.min(100,Math.floor(income.amount/(income.incomePerHour*BUSINESS_STORAGE_HOURS)*100))+'% das 24h\n**Contratos concluídos:** '+b.contractsDone);
-  sep(c);if(b.contractKey){const contract=CONTRACTS.find(x=>x.key===b.contractKey);line(c,'**Contrato atual:** '+(contract?.name??'Contrato comercial')+'\n**Pagamento:** '+money(b.contractReward)+'\n**Entrega:** '+timer(b.contractEndsAt));row(c,B(bid(userId,'claim',key),'Receber contrato',ButtonStyle.Success).setDisabled(b.contractEndsAt?.getTime()>now));}
-  else{
-   const daily=await prisma.businessContractDay.findUnique({where:{guildId_userId_businessKey_day:{guildId,userId,businessKey:key,day:dayKey(now)}}});
-   line(c,'### Contratos comerciais\n'+(daily?'Contrato diário já utilizado. Volte amanhã.':CONTRACTS.map(x=>{const q=contractQuote(x,b.level,income.incomePerHour);return x.emoji+' **'+x.name+'** · '+x.minutes+' min\n-# '+(q.available?'Investimento '+money(q.cost)+' · lucro líquido '+money(q.profit):'Desbloqueia no nível '+x.level);}).join('\n')));
-   const available=CONTRACTS.filter(x=>b.level>=x.level);if(!daily)row(c,new StringSelectMenuBuilder().setCustomId(bid(userId,'contract_select',key)).setPlaceholder('Escolher um contrato diário').addOptions(available.map(x=>({label:x.name,value:x.key,emoji:x.emoji}))));
+  if(!b){
+   await header(d.name,d.description+'\n**'+money(d.price)+'** · '+money(d.incomePerHour)+'/h',d.key);
+   row(c,B(bid(userId,'buy',key),'Comprar',ButtonStyle.Success),B(bid(userId,'store'),'Voltar'));return finish();
   }
-  if(page==='sell_confirm'){line(c,'**Confirmar venda?** Você receberá '+money(businessRefund(d,b.level))+' mais o lucro pendente.');row(c,B(bid(userId,'sell',key),'Confirmar venda',ButtonStyle.Danger),B(bid(userId,'view',key),'Cancelar'));}
-  else if(page==='contract_confirm'){/* handled separately by the interaction handler */}
-  else{row(c,B(bid(userId,'upgrade',key),b.level>=BUSINESS_MAX_LEVEL?'Nível máximo':'Melhorar · '+formatCoins(businessUpgradeCost(d,b.level)),ButtonStyle.Primary).setDisabled(b.level>=BUSINESS_MAX_LEVEL),B(bid(userId,'sell_confirm',key),'Vender').setDisabled(!!b.contractKey),B(bid(userId,'home'),'Voltar'));}
+  const income=calculateBusinessIncome(b,now),storage=Math.min(100,Math.floor(income.amount/(income.incomePerHour*BUSINESS_STORAGE_HOURS)*100));
+  if(page==='sell_confirm'){
+   await header('Vender '+d.name,'**Reembolso:** '+money(businessRefund(d,b.level))+'\n-# Mais '+money(income.amount)+' de lucro pendente.',d.key);
+   row(c,B(bid(userId,'sell',key),'Confirmar venda',ButtonStyle.Danger).setDisabled(!!b.contractKey),B(bid(userId,'view',key),'Cancelar'));return finish();
+  }
+  if(page==='contracts'){
+   const daily=await prisma.businessContractDay.findUnique({where:{guildId_userId_businessKey_day:{guildId,userId,businessKey:key,day:dayKey(now)}}});
+   await header('Contratos · '+d.name,b.contractKey?'Você tem um contrato em andamento.':daily?'Contrato diário já utilizado.':'-# Um contrato por dia · renda passiva mantida\nEscolha uma proposta de acordo com seu nível.',d.key);
+   if(!daily&&!b.contractKey)row(c,new StringSelectMenuBuilder().setCustomId(bid(userId,'contract_select',key)).setPlaceholder('Escolher contrato').addOptions(CONTRACTS.filter(x=>b.level>=x.level).map(x=>{const q=contractQuote(x,b.level,income.incomePerHour);return {label:x.name,value:x.key,emoji:x.emoji,description:x.minutes+' min · lucro '+money(q.profit)+' · custo '+money(q.cost)};})));
+   row(c,B(bid(userId,'view',key),'Voltar'));return finish();
+  }
+  await header(d.name,'-# Nível '+b.level+'/'+BUSINESS_MAX_LEVEL+' · '+money(income.incomePerHour)+'/h\n**'+money(income.amount)+'** para coletar\n-# Armazenamento '+storage+'% · '+b.contractsDone+' contratos concluídos',d.key);
+  if(b.contractKey){const contract=CONTRACTS.find(x=>x.key===b.contractKey);line(c,'**'+(contract?.name??'Contrato comercial')+'** · '+money(b.contractReward)+'\n-# Entrega '+timer(b.contractEndsAt));row(c,B(bid(userId,'claim',key),'Receber contrato',ButtonStyle.Success).setDisabled(b.contractEndsAt?.getTime()>now));}
+  else row(c,B(bid(userId,'contracts',key),'Contratos',ButtonStyle.Secondary));
+  row(c,B(bid(userId,'upgrade_confirm',key),'Melhorar',ButtonStyle.Primary).setDisabled(b.level>=BUSINESS_MAX_LEVEL),B(bid(userId,'sell_confirm',key),'Vender').setDisabled(!!b.contractKey),B(bid(userId,'home'),'Voltar'));
  }
- return panel(c);
+ return finish();
 }
 export async function handleBusinessInteraction(i){
  const [,owner,action,key,extra]=i.customId.split(':');
@@ -398,7 +412,12 @@ export async function handleBusinessInteraction(i){
  try{
   if(action==='home'||action==='store'||action==='rank')page=action;
   else if(action==='manage'||action==='inspect'){page='view';target=i.values[0];}
-  else if(action==='view'||action==='sell_confirm')page=action;
+  else if(['view','sell_confirm','contracts'].includes(action))page=action;
+  else if(action==='upgrade_confirm'){
+   const d=getBusiness(key),b=(await listBusinesses(userId,guildId)).find(x=>x.businessKey===key);if(!d||!b)throw new BusinessError('not-owned');
+   if(b.level>=BUSINESS_MAX_LEVEL)throw new BusinessError('max-level',{definition:d});
+   const c=new ContainerBuilder();line(c,'## Melhorar '+d.name+'\nNível **'+b.level+' → '+(b.level+1)+'**\n**Custo:** '+money(businessUpgradeCost(d,b.level))+'\n**Nova renda:** '+money(businessIncomePerHour(d,b.level+1))+'/h');row(c,B(bid(userId,'upgrade',key),'Confirmar melhoria',ButtonStyle.Success),B(bid(userId,'view',key),'Cancelar'));return i.editReply({...panel(c),attachments:[],files:[]});
+  }
   else if(action==='collect'){const r=await collectBusinesses(userId,guildId);notice='Lucro recebido: '+money(r.total);}
   else if(action==='buy'){const r=await buyBusiness(userId,guildId,key);page='view';notice='Empresa adquirida por '+money(r.definition.price)+'.';}
   else if(action==='upgrade'){const r=await upgradeBusiness(userId,guildId,key);page='view';notice='Empresa melhorada para nível '+r.business.level+'.';}
@@ -408,9 +427,9 @@ export async function handleBusinessInteraction(i){
    const contract=CONTRACTS.find(x=>x.key===i.values[0]),b=(await listBusinesses(userId,guildId)).find(x=>x.businessKey===key),d=getBusiness(key);
    if(!contract||!b||!d)throw new BusinessError('not-owned');
    const q=contractQuote(contract,b.level,businessIncomePerHour(d,b.level)),c=new ContainerBuilder();
-   line(c,'## '+contract.emoji+' '+contract.name+'\n**Empresa:** '+d.name+'\n**Duração:** '+contract.minutes+' minutos\n**Investimento:** '+money(q.cost)+'\n**Receita:** '+money(q.reward)+'\n**Lucro líquido:** '+money(q.profit)+'\n-# Um contrato por empresa por dia. Renda passiva continua normalmente.');
+   line(c,'## '+contract.emoji+' '+contract.name+'\n-# '+d.name+' · '+contract.minutes+' min\n**Investimento:** '+money(q.cost)+'\n**Receita:** '+money(q.reward)+' · lucro '+money(q.profit));
    row(c,B(bid(userId,'contract',key)+':'+contract.key,'Iniciar contrato',ButtonStyle.Success).setDisabled(!q.available),B(bid(userId,'view',key),'Cancelar'));
-   return i.editReply(panel(c));
+   return i.editReply({...panel(c),attachments:[],files:[]});
   }else if(action==='contract'){page='view';notice=await startContract(userId,guildId,key,extra);}
   else return i.followUp({content:'Ação indisponível.',flags:MessageFlags.Ephemeral});
  }catch(e){notice=errorMessage(e);page=key?'view':'home';}
