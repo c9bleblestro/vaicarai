@@ -1,3 +1,4 @@
+import {processAutomations} from '../utils/automationEngine.js';
 import {handleAssistantMention,isAssistantAddressed,rememberAssistantReply,settings as assistantSettings,answer as newAssistantAnswer,friendly as assistantError,noMentions as assistantNoMentions} from '../utils/substancyAssistant.js';
 import {
   ActionRowBuilder,
@@ -412,7 +413,8 @@ export default {
       if (await enforceAntiLink(message, cfg)) return;
 
       // ── NÍVEIS POR CONVERSA: sem XP em mensagens barradas pelo Anti-Link ──
-      await processChatLevelMessage(message);
+      const levelResult=await processChatLevelMessage(message);
+      if(levelResult?.leveled&&message.member)await processAutomations(message.member,{trigger:'level',previous:levelResult.previous,level:levelResult.level}).catch(e=>console.warn('[AUTOMAÇÃO LEVEL]',e?.code??e?.name));
 
       // ── REAÇÃO POR MARCAÇÃO ──────────────────────────────────────────────
       if (

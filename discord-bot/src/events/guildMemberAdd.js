@@ -1,3 +1,4 @@
+import {processAutomations} from '../utils/automationEngine.js';
 import prisma from '../database/client.js';
 import { buildWelcomeV2 } from '../utils/configPanels.js';
 
@@ -6,6 +7,7 @@ export default {
   once: false,
 
   async execute(member) {
+    if(!member.user.bot)await processAutomations(member,{trigger:'join',joinedTimestamp:member.joinedTimestamp??Date.now()}).catch(e=>console.warn('[AUTOMAÇÃO JOIN]',e?.code??e?.name));
     try {
       const cfg = await prisma.guildConfig.findUnique({ where: { guildId: member.guild.id } });
       if (!cfg?.welcomeChannel) return;

@@ -681,3 +681,17 @@ export default prisma;
 export async function ensureAntiLinkSchema(){
   await prisma.$executeRawUnsafe('ALTER TABLE "GuildConfig" ADD COLUMN IF NOT EXISTS "antiLinkAllowedCategories" TEXT, ADD COLUMN IF NOT EXISTS "antiLinkAllowedForums" TEXT');
 }
+
+export async function ensureStaffAutomationSchema(){
+ for(const sql of [
+ 'CREATE TABLE IF NOT EXISTS "StaffPanelConfig" ("guildId" TEXT PRIMARY KEY,"channelId" TEXT NOT NULL,"messageId" TEXT NOT NULL,"roleId" TEXT)',
+ 'CREATE TABLE IF NOT EXISTS "StaffCase" ("id" TEXT PRIMARY KEY,"guildId" TEXT NOT NULL,"targetId" TEXT NOT NULL,"moderatorId" TEXT NOT NULL,"action" TEXT NOT NULL,"reason" TEXT NOT NULL,"outcome" TEXT,"createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP)',
+ 'CREATE INDEX IF NOT EXISTS "StaffCase_guildId_targetId_createdAt_idx" ON "StaffCase" ("guildId","targetId","createdAt")',
+ 'CREATE INDEX IF NOT EXISTS "StaffCase_guildId_moderatorId_createdAt_idx" ON "StaffCase" ("guildId","moderatorId","createdAt")',
+ 'CREATE TABLE IF NOT EXISTS "AutomationRule" ("id" TEXT PRIMARY KEY,"guildId" TEXT NOT NULL,"createdBy" TEXT NOT NULL,"name" TEXT NOT NULL,"trigger" TEXT NOT NULL,"action" TEXT NOT NULL,"targetId" TEXT NOT NULL,"threshold" INTEGER,"message" TEXT,"enabled" BOOLEAN NOT NULL DEFAULT TRUE,"createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP)',
+ 'CREATE INDEX IF NOT EXISTS "AutomationRule_guildId_enabled_trigger_idx" ON "AutomationRule" ("guildId","enabled","trigger")',
+ 'CREATE TABLE IF NOT EXISTS "AutomationRun" ("id" TEXT PRIMARY KEY,"guildId" TEXT NOT NULL,"ruleId" TEXT NOT NULL,"userId" TEXT NOT NULL,"eventKey" TEXT NOT NULL,"status" TEXT NOT NULL,"detail" TEXT,"createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP)',
+ 'CREATE UNIQUE INDEX IF NOT EXISTS "AutomationRun_ruleId_userId_eventKey_key" ON "AutomationRun" ("ruleId","userId","eventKey")',
+ 'CREATE INDEX IF NOT EXISTS "AutomationRun_guildId_createdAt_idx" ON "AutomationRun" ("guildId","createdAt")'
+ ])await prisma.$executeRawUnsafe(sql);
+}

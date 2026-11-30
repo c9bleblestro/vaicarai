@@ -1,3 +1,5 @@
+import {handleStaffInteraction} from '../utils/staffPanel.js';
+import {handleAutomationInteraction} from '../utils/automationPanel.js';
 import {
   PermissionFlagsBits,
   ChannelType,
@@ -627,6 +629,8 @@ export default {
         }
       }
 
+      if (interaction.customId?.startsWith('staff:')) return handleStaffInteraction(interaction);
+      if (interaction.customId?.startsWith('auto:')) return handleAutomationInteraction(interaction);
       if ((interaction.isButton() || interaction.isModalSubmit() || interaction.isStringSelectMenu()) && interaction.customId?.startsWith('profile_studio:')) return handleProfileStudio(interaction);
       if ((interaction.isButton() || interaction.isModalSubmit() || interaction.isStringSelectMenu() || interaction.isUserSelectMenu()) && interaction.customId.startsWith('fm:')) return handleFmInteraction(interaction);
       if (interaction.isButton() && await handleDeathEventInteraction(interaction, client)) return;

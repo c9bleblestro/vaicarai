@@ -900,3 +900,49 @@ model SubstancyAssistantConfig {
   channelId String?
   rules String @default("")
 }
+
+
+model StaffPanelConfig {
+  guildId String @id
+  channelId String
+  messageId String
+  roleId String?
+}
+model StaffCase {
+  id String @id @default(cuid())
+  guildId String
+  targetId String
+  moderatorId String
+  action String
+  reason String
+  outcome String?
+  createdAt DateTime @default(now())
+  @@index([guildId, targetId, createdAt])
+  @@index([guildId, moderatorId, createdAt])
+}
+model AutomationRule {
+  id String @id @default(cuid())
+  guildId String
+  createdBy String
+  name String
+  trigger String
+  action String
+  targetId String
+  threshold Int?
+  message String?
+  enabled Boolean @default(true)
+  createdAt DateTime @default(now())
+  @@index([guildId, enabled, trigger])
+}
+model AutomationRun {
+  id String @id @default(cuid())
+  guildId String
+  ruleId String
+  userId String
+  eventKey String
+  status String
+  detail String?
+  createdAt DateTime @default(now())
+  @@unique([ruleId, userId, eventKey])
+  @@index([guildId, createdAt])
+}

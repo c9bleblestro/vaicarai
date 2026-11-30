@@ -290,6 +290,7 @@ async function parsePrefixModeration(message, action, args) {
 
 async function executeModeration(interaction, session) {
   const { action, targetId, reason, deleteDays, durationMinutes } = session;
+  if(permissionDenied(interaction,action))throw new Error('Você não tem mais permissão para esta ação.');
   const target = await interaction.client.users.fetch(targetId).catch(() => null);
   const member = await findMember(interaction, target ?? { id: targetId });
   const hierarchy = hierarchyError(interaction, member, action);
@@ -385,6 +386,7 @@ export async function handleModerationButton(interaction) {
   await interaction.deferUpdate();
   try {
     const result = await executeModeration(interaction, session);
+    await prisma.staffCase.create({data:{guildId:session.guildId,targetId:session.targetId,moderatorId:session.moderatorId,action:session.action,reason:session.reason??'—',outcome:result?.muted?'3º warn: timeout de 24h':'Concluída'}}).catch(e=>console.warn('[STAFF CASE]',e?.code??e?.name));
     if (session.action === 'warn') {
       const outcome = result.muted
         ? `<@${session.targetId}> recebeu o **3º warn** e foi silenciado por **1 dia**. A contagem foi reiniciada.`
@@ -561,3 +563,15 @@ export default [
   unwarnCommand,
   unmuteCommand,
 ];
+export async function startStaffModeration(i,{targetId,action,reason,durationMinutes=10}){
+ if(!Object.hasOwn(ACTIONS,action)||!i.guildId||permissionDenied(i,action))return i.reply(actionError('Sem permissão para esta ação.'));
+ reason=String(reason??'').trim().slice(0,400);
+ if(!reason||!Number.isInteger(durationMinutes)||durationMinutes<1||durationMinutes>MAX_TIMEOUT_MINUTES)return i.reply(actionError('Informe um motivo e uma duração válida.'));
+ await i.deferReply({flags:MessageFlags.Ephemeral});
+ const target=await i.client.users.fetch(targetId).catch(()=>null);
+ if(!target)return i.editReply(actionError('Membro não encontrado.',{ephemeral:false}));
+ const member=await findMember(i,target);
+ const hierarchy=hierarchyError(i,member,action);if(hierarchy)return i.editReply(actionError(hierarchy,{ephemeral:false}));
+ const token=createPending({action,guildId:i.guildId,moderatorId:i.user.id,targetId:target.id,reason,deleteDays:0,durationMinutes});
+ return i.editReply(confirmationPayload({action,token,target,member,reason,deleteDays:0,durationMinutes},{ephemeral:false}));
+}
