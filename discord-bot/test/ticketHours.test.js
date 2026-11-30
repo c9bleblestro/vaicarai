@@ -1,0 +1,7 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {parseTime,ticketHoursState,outsideHoursMessage} from '../src/utils/ticketHoursCore.js';
+const cfg={start:'09:00',end:'22:00',enabled:true,mode:'block'};
+const at=s=>new Date('2026-11-29T'+s+':00-03:00');
+test('strict HH:MM validation',()=>{assert.equal(parseTime('00:00'),0);assert.equal(parseTime('23:59'),1439);for(const t of ['24:00','10:60','9:00','abc'])assert.equal(parseTime(t),null);});
+test('daily schedule uses Brasilia and includes opening but excludes closing',()=>{assert.equal(ticketHoursState(cfg,at('08:59')).block,true);assert.equal(ticketHoursState(cfg,at('09:00')).open,true);assert.equal(ticketHoursState(cfg,at('21:59')).open,true);assert.equal(ticketHoursState(cfg,at('22:00')).block,true);});
+test('overnight shift',()=>{const c={...cfg,start:'22:00',end:'06:00'};assert.equal(ticketHoursState(c,at('23:00')).open,true);assert.equal(ticketHoursState(c,at('03:00')).open,true);assert.equal(ticketHoursState(c,at('06:00')).block,true);assert.equal(ticketHoursState(c,at('14:00')).block,true);});
+test('notice mode and disabled schedule do not block',()=>{const notice=ticketHoursState({...cfg,mode:'notice'},at('08:00'));assert.equal(notice.block,false);assert.match(outsideHoursMessage(notice),/pode ser aberto/);assert.equal(ticketHoursState({...cfg,enabled:false},at('08:00')).open,true);assert.equal(ticketHoursState(null,at('08:00')).open,true);assert.equal(ticketHoursState({...cfg,end:'09:00'},at('08:00')).open,true);});

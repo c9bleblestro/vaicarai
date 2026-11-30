@@ -1,3 +1,4 @@
+import {getTicketAvailability} from '../utils/ticketHours.js';
 import {handleStaffInteraction} from '../utils/staffPanel.js';
 import {handleAutomationInteraction} from '../utils/automationPanel.js';
 import {
@@ -950,7 +951,7 @@ export default {
           await interaction.deferReply({ ephemeral: true });
           const optId  = interaction.values[0];
           const option = await prisma.ticketOption.findUnique({ where: { id: optId } });
-          if (!option) return interaction.editReply({ embeds: [errorEmbed('Opção não encontrada. Contate um administrador.')] });
+          if (!option || option.guildId !== interaction.guildId) return interaction.editReply({ embeds: [errorEmbed('Opção não encontrada. Contate um administrador.')] });
 
           const guild  = interaction.guild;
           const config = await prisma.guildConfig.findUnique({ where: { guildId: guild.id } });
@@ -965,6 +966,9 @@ export default {
               return interaction.editReply({ embeds: [errorEmbed(`Você já tem um ticket aberto: <#${existing.channelId}>`)] });
             }
           }
+
+          const availability = await getTicketAvailability(guild.id);
+          if(availability.block)return interaction.editReply({embeds:[errorEmbed(availability.message)]});
 
           const ticketCount  = await prisma.ticket.count({ where: { guildId: guild.id } });
           const ticketNumber = ticketCount + 1;
@@ -1025,7 +1029,7 @@ export default {
             title: `# ${option.label} - ${memberName}`,
             avatar: memberAvatar,
             claimedBy: null,
-            text: openText,
+            text: [openText,availability.message].filter(Boolean).join('\n\n'),
           });
           const pingRoleIds = idList(pingRole);
           const pingUserIds = idList(pingUser);
@@ -1793,6 +1797,9 @@ export default {
             }
           }
 
+          const availability = await getTicketAvailability(guild.id);
+          if(availability.block)return interaction.editReply({embeds:[errorEmbed(availability.message)]});
+
           const ticketCount  = await prisma.ticket.count({ where: { guildId: guild.id } });
           const ticketNumber = ticketCount + 1;
 
@@ -1849,7 +1856,7 @@ export default {
             title: `# Ticket - ${memberName}`,
             avatar: memberAvatar,
             claimedBy: null,
-            text: 'Aguarde um instante, em breve um promotor irá lhe atender.',
+            text: ['Aguarde um instante, em breve um promotor irá lhe atender.',availability.message].filter(Boolean).join('\n\n'),
           });
 
           try {

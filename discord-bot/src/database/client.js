@@ -684,6 +684,7 @@ export async function ensureAntiLinkSchema(){
 
 export async function ensureStaffAutomationSchema(){
  for(const sql of [
+ 'CREATE TABLE IF NOT EXISTS "TicketHoursConfig" ("guildId" TEXT PRIMARY KEY,"start" TEXT NOT NULL,"end" TEXT NOT NULL,"enabled" BOOLEAN NOT NULL DEFAULT TRUE,"mode" TEXT NOT NULL DEFAULT \'block\',"updatedBy" TEXT,"updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP)',
  'CREATE TABLE IF NOT EXISTS "StaffPanelConfig" ("guildId" TEXT PRIMARY KEY,"channelId" TEXT NOT NULL,"messageId" TEXT NOT NULL,"roleId" TEXT)',
  'CREATE TABLE IF NOT EXISTS "StaffCase" ("id" TEXT PRIMARY KEY,"guildId" TEXT NOT NULL,"targetId" TEXT NOT NULL,"moderatorId" TEXT NOT NULL,"action" TEXT NOT NULL,"reason" TEXT NOT NULL,"outcome" TEXT,"createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP)',
  'CREATE INDEX IF NOT EXISTS "StaffCase_guildId_targetId_createdAt_idx" ON "StaffCase" ("guildId","targetId","createdAt")',

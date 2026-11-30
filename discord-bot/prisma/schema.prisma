@@ -946,3 +946,13 @@ model AutomationRun {
   @@unique([ruleId, userId, eventKey])
   @@index([guildId, createdAt])
 }
+
+model TicketHoursConfig {
+  guildId String @id
+  start String
+  end String
+  enabled Boolean @default(true)
+  mode String @default("block")
+  updatedBy String?
+  updatedAt DateTime @updatedAt
+}

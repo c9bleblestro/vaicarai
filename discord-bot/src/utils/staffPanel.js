@@ -1,3 +1,5 @@
+import {getTicketHours} from './ticketHours.js';
+import {parseTime,ticketHoursState} from './ticketHoursCore.js';
 import {ContainerBuilder,TextDisplayBuilder,SeparatorBuilder,SectionBuilder,ThumbnailBuilder,ActionRowBuilder,ButtonBuilder,ButtonStyle,UserSelectMenuBuilder,StringSelectMenuBuilder,ModalBuilder,TextInputBuilder,TextInputStyle,MessageFlags,PermissionFlagsBits as P,ChannelType} from 'discord.js';
 import prisma from '../database/client.js';
 import {NO_MENTIONS,trim,canUseStaff} from './staffAutomationCore.js';
@@ -95,6 +97,8 @@ async function activity(i){
  add(c,btn('activity','Atualizar'),btn('search','Consultar membro'));return c;
 }
 async function team(i){
+ const schedule=await getTicketHours(i.guildId);
+ const hours=ticketHoursState(schedule);
  const k={guildId:i.guildId},since=new Date(Date.now()-7*86400000);
  const [cases,tickets,ratings]=await Promise.all([
  prisma.staffCase.groupBy({by:['moderatorId'],where:{...k,createdAt:{gte:since},action:{not:'note'}},_count:{_all:true},orderBy:{_count:{moderatorId:'desc'}},take:10}),
@@ -105,7 +109,20 @@ async function team(i){
  text(c,'**Ações registradas · últimos 7 dias**\n'+(cases.map(x=>'<@'+x.moderatorId+'> · '+x._count._all).join('\n')||'Sem registros.'));
  text(c,'**Tickets encerrados atribuídos · acumulado**\n'+(tickets.map(x=>'<@'+x.claimedBy+'> · '+x._count._all).join('\n')||'Sem registros.'));
  text(c,'**Avaliações recebidas · acumulado**\n'+(ratings.map(x=>'<@'+x.staffId+'> · '+Number(x._avg.stars??0).toFixed(1)+'/5 ('+x._count._all+' avaliações)').join('\n')||'Sem avaliações.'));
+ sep(c);text(c,'**Horário de atendimento**\n'+(hours.enabled?(hours.open?'🟢 Dentro do expediente':'🔴 Fora do expediente')+' · '+hours.start+' – '+hours.end+' (Brasília)':'Sem restrição de horário · 24 horas'));
+ add(c,btn('ticket_hours','Horário de atendimento'));
  return c;
+}
+async function ticketHoursPanel(i){
+ const schedule=await getTicketHours(i.guildId),state=ticketHoursState(schedule),c=new ContainerBuilder();
+ text(c,'## Horário de atendimento\n-# SUBSTANCY • EXPEDIENTE DE TICKETS');
+ sep(c);text(c,'**Status:** '+(state.enabled?(state.open?'🟢 Atendimento aberto':'🔴 Fora do expediente'):'⚪ Sem restrição de horário'));
+ text(c,'**Início:** '+(schedule?.start??'Não definido')+'\n**Encerramento:** '+(schedule?.end??'Não definido')+'\n**Fuso:** Brasília · todos os dias'+(state.overnight?' · encerra no dia seguinte':''));
+ text(c,'**Fora do expediente:** '+(schedule?.mode==='notice'?'Permitir abertura com aviso':'Bloquear novas aberturas')+'\nTickets já abertos permanecem disponíveis e não serão encerrados automaticamente.');
+ add(c,btn('ticket_hours_edit','Definir horários',ButtonStyle.Primary),btn('ticket_hours_toggle',state.enabled?'Desativar horário':'Ativar horário').setDisabled(!schedule?.start||!schedule?.end));
+ if(schedule?.start&&schedule?.end)add(c,new StringSelectMenuBuilder().setCustomId('staff:ticket_hours_mode').setPlaceholder('Ação fora do expediente').addOptions([{label:'Bloquear novas aberturas',description:'O membro poderá abrir durante o expediente',value:'block',default:schedule.mode!=='notice'},{label:'Permitir abertura com aviso',description:'Informa que o atendimento poderá demorar',value:'notice',default:schedule.mode==='notice'}]));
+ if(schedule?.updatedBy)text(c,'-# Última alteração: <@'+schedule.updatedBy+'> · '+date(schedule.updatedAt));
+ add(c,btn('ticket_hours','Atualizar'),btn('team','Voltar'));return c;
 }
 function staffGuide(page='menu'){
  const c=new ContainerBuilder();
@@ -133,6 +150,27 @@ export async function handleStaffInteraction(i){
  const [_,key,id,page]=i.customId.split(':');
  const fixed=['member','overview','history','team','activity','help'].includes(key)&&!i.message?.flags?.has(MessageFlags.Ephemeral);
  if(fixed){const current=await cfg(i.guildId);if(current?.messageId!==i.message?.id||current.channelId!==i.channelId)return i.reply({content:'Este painel foi substituído.',flags:MessageFlags.Ephemeral});}
+ if(key==='ticket_hours_edit'&&i.isButton()){
+  const schedule=await getTicketHours(i.guildId);
+  const field=(id,label,value)=>new TextInputBuilder().setCustomId(id).setLabel(label).setStyle(TextInputStyle.Short).setRequired(true).setMinLength(5).setMaxLength(5).setValue(value);
+  return i.showModal(modal('ticket_hours_save','Horário de atendimento',[field('start','Início (HH:MM)',schedule?.start??'09:00'),field('end','Encerramento (HH:MM)',schedule?.end??'22:00')]));
+ }
+ if(key==='ticket_hours_save'&&i.isModalSubmit()){
+  const start=i.fields.getTextInputValue('start').trim(),end=i.fields.getTextInputValue('end').trim();
+  if(parseTime(start)===null||parseTime(end)===null||start===end)return i.reply({content:'Informe horários diferentes no formato HH:MM, de 00:00 a 23:59.',flags:MessageFlags.Ephemeral});
+  await i.deferUpdate();
+  await prisma.ticketHoursConfig.upsert({where:{guildId:i.guildId},create:{guildId:i.guildId,start,end,enabled:true,mode:'block',updatedBy:i.user.id},update:{start,end,enabled:true,updatedBy:i.user.id}});
+  return i.editReply(payload(await ticketHoursPanel(i)));
+ }
+ if((key==='ticket_hours_toggle'&&i.isButton())||(key==='ticket_hours_mode'&&i.isStringSelectMenu())){
+  await i.deferUpdate();
+  const schedule=await getTicketHours(i.guildId);
+  if(!schedule)return i.editReply(payload(await ticketHoursPanel(i)));
+  const mode=i.values?.[0];
+  if(key==='ticket_hours_mode'&&!['block','notice'].includes(mode))return i.editReply(payload(await ticketHoursPanel(i)));
+  await prisma.ticketHoursConfig.update({where:{guildId:i.guildId},data:{...(key==='ticket_hours_toggle'?{enabled:!schedule.enabled}:{mode}),updatedBy:i.user.id}});
+  return i.editReply(payload(await ticketHoursPanel(i)));
+ }
  if(key==='punish'&&i.isStringSelectMenu()){
   const action=i.values[0];if(!['warn','unwarn','mute','unmute','kick','ban'].includes(action))return i.reply({content:'Ação inválida.',flags:MessageFlags.Ephemeral});
   const required={warn:P.ModerateMembers,unwarn:P.ModerateMembers,mute:P.ModerateMembers,unmute:P.ModerateMembers,kick:P.KickMembers,ban:P.BanMembers}[action];
@@ -159,6 +197,7 @@ export async function handleStaffInteraction(i){
   else if(key==='history'||key==='historypage')c=await history(i,null,Number(id)||0);
   else if(key==='memberhistory')c=await history(i,id,Number(page)||0);
   else if(key==='team')c=await team(i);
+  else if(key==='ticket_hours')c=await ticketHoursPanel(i);
   else if(key==='activity')c=await activity(i);
   else if(key==='guide_select'&&i.isStringSelectMenu())c=staffGuide(i.values[0]);
   else if(key==='help'||key==='guide_back')c=staffGuide();
