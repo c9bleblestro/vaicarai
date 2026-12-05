@@ -1,0 +1,36 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {detectBlocked,isActiveTicketChannel,ticketChannelIds,strictPolicy} from '../src/utils/antiLinkCore.js';
+const gid='111111111111111111',ch='222222222222222222',parent='333333333333333333';
+const strict=strictPolicy();
+const msg=(content='',extra={})=>({guildId:gid,channelId:ch,channel:{id:ch,type:0},author:{id:'member',bot:false},content,...extra});
+test('strict blocks links despite old exceptions and staff permissions',()=>{
+ const cfg={...strict,antiLinkAllowedChannels:ch,partnerChannel:ch,antiLinkAllowedDomains:'youtube.com',antiLinkAllowedRoles:'role'};
+ for(const text of ['https://example.com','<https://example.com/a>','discord.gg/test','discord.com/invite/test','discord[.]gg/test','hxxps://example.com','dis\u200bcord.gg/test','www.example.com','https://youtube.com/x','[clique](https://example.org)','https://example.invalid','https://127.0.0.1','foo.com.br','https://user@example.com/path','example . com','discord ponto gg/test'])assert.ok(detectBlocked(msg(text,{member:{roles:{cache:new Set(['role'])}}}),cfg,{staff:true}),text);
+});
+test('GIF embeds, uploads and animated stickers; normal photos are allowed',()=>{
+ assert.equal(detectBlocked(msg('',{attachments:new Map([['a',{name:'meme.GIF',contentType:'image/gif'}]])}),strict)?.category,'GIF');
+ assert.equal(detectBlocked(msg('',{embeds:[{type:'gifv',video:{url:'https://media.tenor.com/a.mp4'}}]}),strict)?.category,'GIF');
+ assert.equal(detectBlocked(msg('',{stickers:new Map([['s',{format:4}]])}),strict)?.category,'figurinha animada');
+ assert.equal(detectBlocked(msg('',{attachments:new Map([['a',{name:'photo.png',contentType:'image/png',url:'https://cdn.discordapp.com/x.png'}]])}),strict),null);
+ for(const text of ['Oi, tudo bem?','meu email é user@example.com','arquivo.png','bot.js'])assert.equal(detectBlocked(msg(text),strict),null);
+});
+test('custom mode respects exceptions without substring spoofing',()=>{
+ const cfg={antiLinkEnabled:true,antiLinkBlockAll:true,antiLinkAllowedDomains:'example.com'};
+ assert.equal(detectBlocked(msg('https://sub.example.com/a'),cfg),null);
+ assert.ok(detectBlocked(msg('https://example.com.evil.net'),cfg));
+ assert.ok(detectBlocked(msg('https://example.com@evil.net'),cfg));
+ assert.equal(detectBlocked(msg('https://evil.net'),{...cfg,antiLinkAllowedChannels:ch}),null);
+ assert.equal(detectBlocked(msg('discord.gg/x'),{antiLinkEnabled:true,antiLinkBlockDiscord:true})?.category,'convite Discord');
+ assert.equal(detectBlocked(msg('https://notdiscord.gg/x'),{antiLinkEnabled:true,antiLinkBlockDiscord:true}),null);
+});
+test('active ticket belongs to same server and exact channel; real ticket threads included',()=>{
+ for(const status of ['open','closing'])assert.equal(isActiveTicketChannel({guildId:gid,channelId:ch,status},gid,ch),true);
+ for(const ticket of [null,{guildId:gid,channelId:ch,status:'closed'},{guildId:'another',channelId:ch,status:'open'},{guildId:gid,channelId:parent,status:'open'}])assert.equal(isActiveTicketChannel(ticket,gid,ch),false);
+ assert.deepEqual(ticketChannelIds(msg('',{channel:{id:ch,type:11,parentId:parent}})),[ch,parent]);
+ assert.deepEqual(ticketChannelIds(msg('',{channel:{id:ch,type:0,parentId:parent}})),[ch]);
+});
+test('disabled mode and automated bot messages are ignored',()=>{
+ assert.equal(detectBlocked(msg('https://example.com'),{...strict,antiLinkEnabled:false}),null);
+ assert.equal(detectBlocked(msg('https://example.com',{author:{bot:true}}),strict),null);
+});

@@ -253,6 +253,7 @@ model GuildConfig {
   boostRoles       String?
 
   antiLinkEnabled         Boolean @default(false)
+  antiLinkTicketsOnly     Boolean @default(false)
   antiLinkAction          String  @default("delete_warn")
   antiLinkBlockDiscord    Boolean @default(true)
   antiLinkBlockSocial     Boolean @default(true)

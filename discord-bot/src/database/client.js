@@ -679,7 +679,7 @@ export async function ensureInstaVoteSchema() {
 export default prisma;
 
 export async function ensureAntiLinkSchema(){
-  await prisma.$executeRawUnsafe('ALTER TABLE "GuildConfig" ADD COLUMN IF NOT EXISTS "antiLinkAllowedCategories" TEXT, ADD COLUMN IF NOT EXISTS "antiLinkAllowedForums" TEXT');
+  await prisma.$executeRawUnsafe('ALTER TABLE "GuildConfig" ADD COLUMN IF NOT EXISTS "antiLinkAllowedCategories" TEXT, ADD COLUMN IF NOT EXISTS "antiLinkAllowedForums" TEXT, ADD COLUMN IF NOT EXISTS "antiLinkTicketsOnly" BOOLEAN NOT NULL DEFAULT FALSE');
 }
 
 export async function ensureStaffAutomationSchema(){

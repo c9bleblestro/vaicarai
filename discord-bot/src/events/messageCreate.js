@@ -170,10 +170,11 @@ async function handleAdminAIMention(message, client) {
 const processedMessages = new Set();
 
 const cfgCache = new Map();
-async function getGuildCfg(guildId) {
-  if (cfgCache.has(guildId)) return cfgCache.get(guildId);
+export async function getGuildCfg(guildId) {
+  const cached=cfgCache.get(guildId);
+  if(cached&&cached.expiresAt>Date.now())return cached.cfg;
   const cfg = await prisma.guildConfig.findUnique({ where: { guildId } });
-  cfgCache.set(guildId, cfg);
+  cfgCache.set(guildId, {cfg,expiresAt:Date.now()+10000});
   setTimeout(() => cfgCache.delete(guildId), 5_000);
   return cfg;
 }
@@ -385,6 +386,9 @@ export default {
       return;
     }
 
+    // Moderação antes de AFK, economia, respostas e automações.
+    const cfg=message.guildId?await getGuildCfg(message.guildId):null;
+    if(message.guildId&&await enforceAntiLink(message,cfg))return;
     if (message.guildId) {
       const isAfkCommand = /^(?:savage\s+afk|s\s+afk|safk)(?:\s|$)/i.test(message.content);
       if (!isAfkCommand) await clearAfkOnMessage(message);
@@ -402,7 +406,6 @@ export default {
 
     // ── INSTAGRAM AUTO-POST ──────────────────────────────────────────────────
     if (message.guildId) {
-      const cfg = await getGuildCfg(message.guildId);
       const botMentioned = message.mentions.has(client.user);
       const repliedToBot = await isReplyToBot(message, client);
       const directBotMentioned = botMentioned && !message.reference;
@@ -410,7 +413,7 @@ export default {
       // ── ANTI-LINK AVANÇADO ───────────────────────────────────────────────
       // A moderação deve acontecer antes de gatilhos e automações para que
       // nenhum handler encerre o fluxo antes de remover um link proibido.
-      if (await enforceAntiLink(message, cfg)) return;
+      // O anti-link já foi aplicado antes dos demais handlers.
 
       // ── NÍVEIS POR CONVERSA: sem XP em mensagens barradas pelo Anti-Link ──
       const levelResult=await processChatLevelMessage(message);

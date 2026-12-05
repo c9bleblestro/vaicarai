@@ -1,6 +1,7 @@
 import {ActionRowBuilder,ButtonBuilder,ButtonStyle,ChannelSelectMenuBuilder,RoleSelectMenuBuilder,StringSelectMenuBuilder,ContainerBuilder,TextDisplayBuilder,SeparatorBuilder,MessageFlags,PermissionFlagsBits,ModalBuilder,TextInputBuilder,TextInputStyle} from 'discord.js';
 import prisma from '../database/client.js';
 import {ids,scopes,changeIds} from './antiLinkScopes.js';
+import {strictPolicy} from './antiLinkCore.js';
 const noMentions={parse:[],users:[],roles:[],repliedUser:false};
 const fields={all:'antiLinkBlockAll',discord:'antiLinkBlockDiscord',social:'antiLinkBlockSocial',shorteners:'antiLinkBlockShorteners'};
 const filterLabels={all:'Todos os links',discord:'Convites do Discord',social:'Redes sociais',shorteners:'Encurtadores'};
@@ -23,18 +24,19 @@ const warn=(i,content)=>i.followUp({content,flags:MessageFlags.Ephemeral,allowed
 export function buildAntiLinkConfigPayload(cfg,page='main'){
  const c=new ContainerBuilder();
  if(page==='main'){
-  text(c,'## Anti-link\n'+(cfg.antiLinkEnabled?'🟢 Proteção ativa':'🔴 Proteção desativada')+'\nControle os links permitidos e onde a proteção será aplicada.');
+  text(c,'## Anti-link\n'+(cfg.antiLinkEnabled?'🟢 Proteção ativa':'🔴 Proteção desativada')+'\n'+(cfg.antiLinkTicketsOnly?'**Modo: Todos os chats, exceto tickets**\nBloqueia links e GIFs; tickets ativos são liberados automaticamente. Exceções manuais ficam suspensas.':'Modo personalizado · tickets ativos liberados automaticamente.'));
   sep(c);
-  text(c,'**Filtros de links**\n'+(cfg.antiLinkBlockAll?'Todos os links':Object.keys(fields).filter(k=>cfg[fields[k]]).map(k=>filterLabels[k]).join(' · ')||'Nenhum filtro ativo'));
+  text(c,'**Filtros de links**\n'+(cfg.antiLinkTicketsOnly?'Todos os links e GIFs':cfg.antiLinkBlockAll?'Todos os links':Object.keys(fields).filter(k=>cfg[fields[k]]).map(k=>filterLabels[k]).join(' · ')||'Nenhum filtro ativo'));
   const filters=new StringSelectMenuBuilder().setCustomId('antilink_select_filters').setPlaceholder('Escolha os tipos de links bloqueados').setMinValues(0).setMaxValues(4).addOptions(Object.entries(filterLabels).map(([value,label])=>({value,label,default:!!cfg[fields[value]]})));
-  add(c,filters);
+  if(!cfg.antiLinkTicketsOnly)add(c,filters);
   text(c,'**Ação automática**');
   add(c,new StringSelectMenuBuilder().setCustomId('antilink_select_action').setPlaceholder('Escolha a punição').addOptions(Object.entries(actions).map(([value,label])=>({value,label,default:(cfg.antiLinkAction??'delete_warn')===value}))));
   sep(c);
   text(c,'**Exceções**\nCategorias: '+count(cfg.antiLinkAllowedCategories)+' · Fóruns: '+count(cfg.antiLinkAllowedForums)+' · Canais: '+count(cfg.antiLinkAllowedChannels)+'\nCargos: '+count(cfg.antiLinkAllowedRoles)+' · Domínios: '+domains(cfg).length+'\n**Registros:** '+(cfg.antiLinkLogChannel?'<#'+cfg.antiLinkLogChannel+'>':'Desativados'));
   add(c,button('toggle',cfg.antiLinkEnabled?'Desativar':'Ativar',cfg.antiLinkEnabled?ButtonStyle.Danger:ButtonStyle.Success),button('exceptions','Exceções'),button('log','Registros'));
+  add(c,button('strict',cfg.antiLinkTicketsOnly?'Reativar modo só tickets':'Proteger tudo, exceto tickets',ButtonStyle.Primary,!!cfg.antiLinkTicketsOnly&&!!cfg.antiLinkEnabled),button('custom','Modo personalizado',ButtonStyle.Secondary,!cfg.antiLinkTicketsOnly));
  }else if(page==='exceptions'){
-  text(c,'## Anti-link › Exceções\nLinks são permitidos em qualquer exceção configurada. Categorias abrangem seus canais e threads; fóruns abrangem todos os tópicos.');
+  text(c,'## Anti-link › Exceções\nTickets ativos são liberados automaticamente. Exceções abaixo só valem no modo personalizado; no modo só tickets ficam suspensas. Categorias e fóruns abrangem seus canais e tópicos.');
   sep(c);
   for(const [key,scope] of Object.entries(scopes)){
    text(c,'**'+scope.label+' ('+count(cfg[scope.field])+')**\n'+refs(cfg[scope.field],key==='roles'));
@@ -47,7 +49,7 @@ export function buildAntiLinkConfigPayload(cfg,page='main'){
   add(c,new ChannelSelectMenuBuilder().setCustomId('antilink_select_log').setPlaceholder('Escolher canal de registros').setChannelTypes(0,5).setMaxValues(1));
   add(c,button('clear_log','Desativar registros',ButtonStyle.Secondary,!cfg.antiLinkLogChannel),button('main','Voltar'));
  }else if(page==='confirm'){
-  text(c,'## Limpar exceções\nIsso remove todas as exceções manuais de categorias, fóruns, canais, cargos e domínios. A proteção automática de tickets e parcerias será preservada.');
+  text(c,'## Limpar exceções\nIsso remove todas as exceções manuais de categorias, fóruns, canais, cargos e domínios. A exceção automática de tickets será preservada. A exceção de parcerias só vale no modo personalizado.');
   add(c,button('reset_confirm','Confirmar limpeza',ButtonStyle.Danger),button('exceptions','Cancelar'));
  }else if(scopes[page]){
   const scope=scopes[page],current=cfg[scope.field];
@@ -79,6 +81,8 @@ export async function handleAntiLinkCfgBtn(i){
  await i.deferUpdate();
  let cfg=await get(i.guildId),page='main';
  if(key==='toggle')cfg=await save(i.guildId,{antiLinkEnabled:!cfg.antiLinkEnabled});
+ else if(key==='strict')cfg=await save(i.guildId,strictPolicy());
+ else if(key==='custom')cfg=await save(i.guildId,{antiLinkTicketsOnly:false});
  else if(key==='exceptions')page='exceptions';
  else if(key==='log')page='log';
  else if(key==='clear_log'){cfg=await save(i.guildId,{antiLinkLogChannel:null});page='log';}
