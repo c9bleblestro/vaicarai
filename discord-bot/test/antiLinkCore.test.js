@@ -4,9 +4,9 @@ import {detectBlocked,isActiveTicketChannel,ticketChannelIds,strictPolicy} from 
 const gid='111111111111111111',ch='222222222222222222',parent='333333333333333333';
 const strict=strictPolicy();
 const msg=(content='',extra={})=>({guildId:gid,channelId:ch,channel:{id:ch,type:0},author:{id:'member',bot:false},content,...extra});
-test('strict blocks links despite old exceptions and staff permissions',()=>{
+test('strict blocks links despite channel/domain exceptions and staff permissions without an exempt role',()=>{
  const cfg={...strict,antiLinkAllowedChannels:ch,partnerChannel:ch,antiLinkAllowedDomains:'youtube.com',antiLinkAllowedRoles:'role'};
- for(const text of ['https://example.com','<https://example.com/a>','discord.gg/test','discord.com/invite/test','discord[.]gg/test','hxxps://example.com','dis\u200bcord.gg/test','www.example.com','https://youtube.com/x','[clique](https://example.org)','https://example.invalid','https://127.0.0.1','foo.com.br','https://user@example.com/path','example . com','discord ponto gg/test'])assert.ok(detectBlocked(msg(text,{member:{roles:{cache:new Set(['role'])}}}),cfg,{staff:true}),text);
+ for(const text of ['https://example.com','<https://example.com/a>','discord.gg/test','discord.com/invite/test','discord[.]gg/test','hxxps://example.com','dis\u200bcord.gg/test','www.example.com','https://youtube.com/x','[clique](https://example.org)','https://example.invalid','https://127.0.0.1','foo.com.br','https://user@example.com/path','example . com','discord ponto gg/test'])assert.ok(detectBlocked(msg(text,{member:{roles:{cache:new Set(['other'])}}}),cfg,{staff:true}),text);
 });
 test('GIF embeds and uploads are blocked; native stickers and normal photos are allowed',()=>{
  assert.equal(detectBlocked(msg('',{attachments:new Map([['a',{name:'meme.GIF',contentType:'image/gif'}]])}),strict)?.category,'GIF');
@@ -40,4 +40,16 @@ test('active ticket belongs to same server and exact channel; real ticket thread
 test('disabled mode and automated bot messages are ignored',()=>{
  assert.equal(detectBlocked(msg('https://example.com'),{...strict,antiLinkEnabled:false}),null);
  assert.equal(detectBlocked(msg('https://example.com',{author:{bot:true}}),strict),null);
+});
+
+test('configured role exceptions allow GIFs and links in both modes, without exempting everyone',()=>{
+ for(const cfg of [{...strict,antiLinkAllowedRoles:'booster,image,'+gid},{antiLinkEnabled:true,antiLinkBlockAll:true,antiLinkAllowedRoles:'booster,image,'+gid}]){
+  for(const role of ['booster','image','other']){
+   const member={roles:{cache:new Set([gid,role])}};
+   for(const message of [msg('https://tenor.com/view/test',{member}),msg('discord.gg/test',{member}),msg('',{member,attachments:new Map([['a',{name:'meme.gif',contentType:'image/gif'}]])}),msg('',{member,embeds:[{type:'gifv',video:{url:'https://media.tenor.com/a.mp4'}}]})]){
+    if(role==='other')assert.ok(detectBlocked(message,cfg));
+    else assert.equal(detectBlocked(message,cfg),null);
+   }
+  }
+ }
 });
