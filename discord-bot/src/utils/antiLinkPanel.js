@@ -24,7 +24,7 @@ const warn=(i,content)=>i.followUp({content,flags:MessageFlags.Ephemeral,allowed
 export function buildAntiLinkConfigPayload(cfg,page='main'){
  const c=new ContainerBuilder();
  if(page==='main'){
-  text(c,'## Anti-link\n'+(cfg.antiLinkEnabled?'🟢 Proteção ativa':'🔴 Proteção desativada')+'\n'+(cfg.antiLinkTicketsOnly?'**Modo: Todos os chats, exceto tickets**\nBloqueia links e GIFs; tickets ativos são liberados automaticamente. Exceções manuais ficam suspensas.':'Modo personalizado · tickets ativos liberados automaticamente.'));
+  text(c,'## Anti-link\n'+(cfg.antiLinkEnabled?'🟢 Proteção ativa':'🔴 Proteção desativada')+'\n'+(cfg.antiLinkTicketsOnly?'**Modo: Todos os chats, exceto tickets**\nBloqueia links e GIFs; figurinhas normais e animadas são permitidas. Tickets ativos são liberados automaticamente. Exceções manuais ficam suspensas.':'Modo personalizado · tickets ativos liberados automaticamente.'));
   sep(c);
   text(c,'**Filtros de links**\n'+(cfg.antiLinkTicketsOnly?'Todos os links e GIFs':cfg.antiLinkBlockAll?'Todos os links':Object.keys(fields).filter(k=>cfg[fields[k]]).map(k=>filterLabels[k]).join(' · ')||'Nenhum filtro ativo'));
   const filters=new StringSelectMenuBuilder().setCustomId('antilink_select_filters').setPlaceholder('Escolha os tipos de links bloqueados').setMinValues(0).setMaxValues(4).addOptions(Object.entries(filterLabels).map(([value,label])=>({value,label,default:!!cfg[fields[value]]})));
