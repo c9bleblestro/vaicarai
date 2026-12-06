@@ -8,10 +8,17 @@ test('strict blocks links despite old exceptions and staff permissions',()=>{
  const cfg={...strict,antiLinkAllowedChannels:ch,partnerChannel:ch,antiLinkAllowedDomains:'youtube.com',antiLinkAllowedRoles:'role'};
  for(const text of ['https://example.com','<https://example.com/a>','discord.gg/test','discord.com/invite/test','discord[.]gg/test','hxxps://example.com','dis\u200bcord.gg/test','www.example.com','https://youtube.com/x','[clique](https://example.org)','https://example.invalid','https://127.0.0.1','foo.com.br','https://user@example.com/path','example . com','discord ponto gg/test'])assert.ok(detectBlocked(msg(text,{member:{roles:{cache:new Set(['role'])}}}),cfg,{staff:true}),text);
 });
-test('GIF embeds, uploads and animated stickers; normal photos are allowed',()=>{
+test('GIF embeds and uploads are blocked; native stickers and normal photos are allowed',()=>{
  assert.equal(detectBlocked(msg('',{attachments:new Map([['a',{name:'meme.GIF',contentType:'image/gif'}]])}),strict)?.category,'GIF');
  assert.equal(detectBlocked(msg('',{embeds:[{type:'gifv',video:{url:'https://media.tenor.com/a.mp4'}}]}),strict)?.category,'GIF');
- assert.equal(detectBlocked(msg('',{stickers:new Map([['s',{format:4}]])}),strict)?.category,'figurinha animada');
+ for(const cfg of [strict,{antiLinkEnabled:true,antiLinkBlockAll:true},{antiLinkEnabled:true,antiLinkBlockDiscord:true}]){
+  for(const format of [1,2,3,4]){
+   const stickers=new Map([['s',{format,name:'figurinha'}]]);
+   assert.equal(detectBlocked(msg('',{stickers}),cfg),null);
+   assert.equal(detectBlocked(msg('Oi!',{stickers}),cfg),null);
+   assert.ok(detectBlocked(msg('discord.gg/test',{stickers}),cfg));
+  }
+ }
  assert.equal(detectBlocked(msg('',{attachments:new Map([['a',{name:'photo.png',contentType:'image/png',url:'https://cdn.discordapp.com/x.png'}]])}),strict),null);
  for(const text of ['Oi, tudo bem?','meu email é user@example.com','arquivo.png','bot.js'])assert.equal(detectBlocked(msg(text),strict),null);
 });
