@@ -4,9 +4,9 @@ import {detectBlocked,isActiveTicketChannel,ticketChannelIds,strictPolicy} from 
 const gid='111111111111111111',ch='222222222222222222',parent='333333333333333333';
 const strict=strictPolicy();
 const msg=(content='',extra={})=>({guildId:gid,channelId:ch,channel:{id:ch,type:0},author:{id:'member',bot:false},content,...extra});
-test('strict blocks links despite channel/domain exceptions and staff permissions without an exempt role',()=>{
- const cfg={...strict,antiLinkAllowedChannels:ch,partnerChannel:ch,antiLinkAllowedDomains:'youtube.com',antiLinkAllowedRoles:'role'};
- for(const text of ['https://example.com','<https://example.com/a>','discord.gg/test','discord.com/invite/test','discord[.]gg/test','hxxps://example.com','dis\u200bcord.gg/test','www.example.com','https://youtube.com/x','[clique](https://example.org)','https://example.invalid','https://127.0.0.1','foo.com.br','https://user@example.com/path','example . com','discord ponto gg/test'])assert.ok(detectBlocked(msg(text,{member:{roles:{cache:new Set(['other'])}}}),cfg,{staff:true}),text);
+test('strict blocks links despite unselected partnership channel, category/domain exceptions and staff permissions',()=>{
+ const cfg={...strict,antiLinkAllowedChannels:parent,partnerChannel:ch,antiLinkAllowedCategories:parent,antiLinkAllowedDomains:'youtube.com',antiLinkAllowedRoles:'role'};
+ for(const text of ['https://example.com','<https://example.com/a>','discord.gg/test','discord.com/invite/test','discord[.]gg/test','hxxps://example.com','dis\u200bcord.gg/test','www.example.com','https://youtube.com/x','[clique](https://example.org)','https://example.invalid','https://127.0.0.1','foo.com.br','https://user@example.com/path','example . com','discord ponto gg/test'])assert.ok(detectBlocked(msg(text,{channel:{id:ch,type:0,parentId:parent},member:{roles:{cache:new Set(['other'])}}}),cfg,{staff:true}),text);
 });
 test('GIF embeds and uploads are blocked; native stickers and normal photos are allowed',()=>{
  assert.equal(detectBlocked(msg('',{attachments:new Map([['a',{name:'meme.GIF',contentType:'image/gif'}]])}),strict)?.category,'GIF');
@@ -64,4 +64,17 @@ test('invite blocking takes priority over GIFs and exempt roles',()=>{
   assert.equal(detectBlocked(msg('https://discord.com/channels/123/456',{member}),cfg),null);
  }
  assert.equal(detectBlocked(msg('discord.gg/test',{member}),{antiLinkEnabled:true,antiLinkBlockDiscord:false,antiLinkAllowedRoles:'booster'}),null);
+});
+
+test('explicit channel exception applies to all members in both modes and does not exempt other channels',()=>{
+ const outside='444444444444444444';
+ for(const cfg of [{...strict,antiLinkAllowedChannels:ch},{antiLinkEnabled:true,antiLinkBlockAll:true,antiLinkAllowedChannels:ch}]){
+  for(const content of ['discord.gg/test','https://example.com','https://tenor.com/view/test']){
+   assert.equal(detectBlocked(msg(content),cfg),null);
+   assert.equal(detectBlocked(msg(content,{channelId:outside,channel:{id:outside,type:0}}),cfg)?.category,content.startsWith('discord.gg')?'convite Discord':content.includes('tenor')?'GIF':'link');
+   assert.equal(detectBlocked(msg(content,{channelId:outside,channel:{id:outside,type:11,parentId:ch}}),cfg),null);
+  }
+  assert.equal(detectBlocked(msg('',{attachments:new Map([['a',{name:'meme.gif',contentType:'image/gif'}]])}),cfg),null);
+  assert.equal(detectBlocked(msg('discord.gg/test'),{...cfg,antiLinkAllowedChannels:null})?.category,'convite Discord');
+ }
 });
