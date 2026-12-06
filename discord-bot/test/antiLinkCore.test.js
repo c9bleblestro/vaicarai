@@ -42,14 +42,26 @@ test('disabled mode and automated bot messages are ignored',()=>{
  assert.equal(detectBlocked(msg('https://example.com',{author:{bot:true}}),strict),null);
 });
 
-test('configured role exceptions allow GIFs and links in both modes, without exempting everyone',()=>{
+test('configured roles allow ordinary links and GIFs, not Discord invites',()=>{
  for(const cfg of [{...strict,antiLinkAllowedRoles:'booster,image,'+gid},{antiLinkEnabled:true,antiLinkBlockAll:true,antiLinkAllowedRoles:'booster,image,'+gid}]){
   for(const role of ['booster','image','other']){
    const member={roles:{cache:new Set([gid,role])}};
-   for(const message of [msg('https://tenor.com/view/test',{member}),msg('discord.gg/test',{member}),msg('',{member,attachments:new Map([['a',{name:'meme.gif',contentType:'image/gif'}]])}),msg('',{member,embeds:[{type:'gifv',video:{url:'https://media.tenor.com/a.mp4'}}]})]){
+   for(const message of [msg('https://tenor.com/view/test',{member}),msg('https://example.com',{member}),msg('',{member,attachments:new Map([['a',{name:'meme.gif',contentType:'image/gif'}]])}),msg('',{member,embeds:[{type:'gifv',video:{url:'https://media.tenor.com/a.mp4'}}]})]){
     if(role==='other')assert.ok(detectBlocked(message,cfg));
     else assert.equal(detectBlocked(message,cfg),null);
    }
   }
  }
+});
+
+test('invite blocking takes priority over GIFs and exempt roles',()=>{
+ const member={roles:{cache:new Set([gid,'booster'])}};
+ for(const cfg of [{...strict,antiLinkAllowedRoles:'booster'},{antiLinkEnabled:true,antiLinkBlockAll:true,antiLinkAllowedRoles:'booster'},{antiLinkEnabled:true,antiLinkBlockDiscord:true,antiLinkAllowedRoles:'booster',antiLinkAllowedDomains:'discord.gg'}]){
+  for(const content of ['discord.gg/test','https://discord.com/invite/test','https://discordapp.com/invite/test','discord[.]gg/test','discord://invite/test','https://tenor.com/view/test discord.gg/test','[clique](https://discord.gg/test)']){
+   assert.equal(detectBlocked(msg(content,{member}),cfg)?.category,'convite Discord',content);
+  }
+  assert.equal(detectBlocked(msg('discord.gg/test',{member,attachments:new Map([['a',{name:'meme.gif',contentType:'image/gif'}]])}),cfg)?.category,'convite Discord');
+  assert.equal(detectBlocked(msg('https://discord.com/channels/123/456',{member}),cfg),null);
+ }
+ assert.equal(detectBlocked(msg('discord.gg/test',{member}),{antiLinkEnabled:true,antiLinkBlockDiscord:false,antiLinkAllowedRoles:'booster'}),null);
 });
