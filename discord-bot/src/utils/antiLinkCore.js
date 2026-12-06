@@ -57,7 +57,9 @@ export function strictPolicy(){return {antiLinkEnabled:true,antiLinkTicketsOnly:
 export function detectBlocked(message,cfg,{staff=false}={}){
  if(!cfg?.antiLinkEnabled||!message.guildId||message.author?.bot||message.webhookId)return null;
  const strict=!!cfg.antiLinkTicketsOnly;
- if(!strict&&(staff||channelException(message,cfg)||list(cfg.antiLinkAllowedRoles).some(id=>message.member?.roles?.cache?.has(id))))return null;
+ // Explicit role exceptions apply in both modes; channel/domain exceptions only in custom mode.
+ if(list(cfg.antiLinkAllowedRoles).some(id=>id!==message.guildId&&message.member?.roles?.cache?.has(id)))return null;
+ if(!strict&&(staff||channelException(message,cfg)))return null;
  const allowed=strict?[]:list(cfg.antiLinkAllowedDomains).map(v=>urlParts(v).host).filter(Boolean);
  if(strict||cfg.antiLinkBlockAll){const gif=gifMedia(message);if(gif)return gif;}
  for(const value of messageText(message)){
