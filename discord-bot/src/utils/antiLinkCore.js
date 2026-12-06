@@ -57,11 +57,12 @@ export function strictPolicy(){return {antiLinkEnabled:true,antiLinkTicketsOnly:
 export function detectBlocked(message,cfg,{staff=false}={}){
  if(!cfg?.antiLinkEnabled||!message.guildId||message.author?.bot||message.webhookId)return null;
  const strict=!!cfg.antiLinkTicketsOnly;
- // Explicit role exceptions apply in both modes; channel/domain exceptions only in custom mode.
- if(list(cfg.antiLinkAllowedRoles).some(id=>id!==message.guildId&&message.member?.roles?.cache?.has(id)))return null;
+ // Role exceptions permit ordinary links and GIFs, never a blocked Discord invite.
+ const roleExempt=list(cfg.antiLinkAllowedRoles).some(id=>id!==message.guildId&&message.member?.roles?.cache?.has(id));
  if(!strict&&(staff||channelException(message,cfg)))return null;
+ const blockInvites=strict||cfg.antiLinkBlockAll||cfg.antiLinkBlockDiscord;
  const allowed=strict?[]:list(cfg.antiLinkAllowedDomains).map(v=>urlParts(v).host).filter(Boolean);
- if(strict||cfg.antiLinkBlockAll){const gif=gifMedia(message);if(gif)return gif;}
+ let otherBlocked=!roleExempt&&(strict||cfg.antiLinkBlockAll)?gifMedia(message):null;
  for(const value of messageText(message)){
   const scan=normalizeLinkText(value),found=[...scan.matchAll(explicit)];
   const covered=i=>found.some(m=>i>=m.index&&i<m.index+m[0].length);
@@ -71,12 +72,13 @@ export function detectBlocked(message,cfg,{staff=false}={}){
    const {host,path}=urlParts(raw);
    if(!host)continue;
    if(!full&&!path&&!raw.includes('?')&&!raw.includes('#')&&fileExtensions.has(host.split('.').at(-1)))continue;
-   if(!strict&&anyHost(host,allowed))continue;
-   if(strict||cfg.antiLinkBlockAll)return {url:raw,category:anyHost(host,gifHosts)||/\.gif$/i.test(path)?'GIF':'link'};
-   if(cfg.antiLinkBlockDiscord&&anyHost(host,discord)&&(hostMatches(host,'discord.gg')||/^\/invite(?:\/|$)/.test(path)))return {url:raw,category:'convite Discord'};
-   if(cfg.antiLinkBlockSocial&&anyHost(host,social))return {url:raw,category:'rede social'};
-   if(cfg.antiLinkBlockShorteners&&anyHost(host,short))return {url:raw,category:'encurtador'};
+   const invite=anyHost(host,discord)&&(hostMatches(host,'discord.gg')||/^\/invite(?:\/|$)/.test(path))||/^discord:\/\/invite(?:\/|$)/i.test(raw);
+   if(blockInvites&&invite)return {url:raw,category:'convite Discord'};
+   if(roleExempt||otherBlocked||(!strict&&anyHost(host,allowed)))continue;
+   if(strict||cfg.antiLinkBlockAll)otherBlocked={url:raw,category:anyHost(host,gifHosts)||/\.gif$/i.test(path)?'GIF':'link'};
+   else if(cfg.antiLinkBlockSocial&&anyHost(host,social))otherBlocked={url:raw,category:'rede social'};
+   else if(cfg.antiLinkBlockShorteners&&anyHost(host,short))otherBlocked={url:raw,category:'encurtador'};
   }
  }
- return null;
+ return otherBlocked;
 }
