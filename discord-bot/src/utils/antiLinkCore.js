@@ -39,7 +39,7 @@ function gifMedia(m){
  for(const a of values(m.attachments)){
   if(/^image\/gif(?:;|$)/i.test(a.contentType??a.content_type??'')||/\.gif(?:$|[?#])/i.test(a.name??a.filename??'')||/\.gif(?:$|[?#])/i.test(a.url??''))return {url:a.name??'GIF anexado',category:'GIF'};
  }
- for(const s of values(m.stickers))if([2,3,4].includes(s.format??s.formatType??s.format_type))return {url:'Figurinha animada',category:'figurinha animada'};
+ // Native Discord stickers (including animated formats) are not links or GIF uploads.
  for(const e of values(m.embeds)){
   if(e.type==='gifv'||[e.url,e.image?.url,e.thumbnail?.url,e.video?.url].some(v=>v&&(/\.gif(?:$|[?#])/i.test(v)||anyHost(urlParts(v).host,gifHosts))))return {url:'GIF incorporado',category:'GIF'};
  }
