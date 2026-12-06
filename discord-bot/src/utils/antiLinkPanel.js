@@ -24,7 +24,7 @@ const warn=(i,content)=>i.followUp({content,flags:MessageFlags.Ephemeral,allowed
 export function buildAntiLinkConfigPayload(cfg,page='main'){
  const c=new ContainerBuilder();
  if(page==='main'){
-  text(c,'## Anti-link\n'+(cfg.antiLinkEnabled?'🟢 Proteção ativa':'🔴 Proteção desativada')+'\n'+(cfg.antiLinkTicketsOnly?'**Modo: Todos os chats, exceto tickets**\nBloqueia links e GIFs; figurinhas normais e animadas são permitidas. Tickets ativos são liberados automaticamente. Exceções manuais ficam suspensas.':'Modo personalizado · tickets ativos liberados automaticamente.'));
+  text(c,'## Anti-link\n'+(cfg.antiLinkEnabled?'🟢 Proteção ativa':'🔴 Proteção desativada')+'\n'+(cfg.antiLinkTicketsOnly?'**Modo: Todos os chats, exceto tickets**\nBloqueia links e GIFs; figurinhas normais e animadas são permitidas. Tickets ativos são liberados automaticamente. Cargos permitidos continuam liberados; exceções de canais, categorias, fóruns e domínios ficam suspensas.':'Modo personalizado · tickets ativos liberados automaticamente.'));
   sep(c);
   text(c,'**Filtros de links**\n'+(cfg.antiLinkTicketsOnly?'Todos os links e GIFs':cfg.antiLinkBlockAll?'Todos os links':Object.keys(fields).filter(k=>cfg[fields[k]]).map(k=>filterLabels[k]).join(' · ')||'Nenhum filtro ativo'));
   const filters=new StringSelectMenuBuilder().setCustomId('antilink_select_filters').setPlaceholder('Escolha os tipos de links bloqueados').setMinValues(0).setMaxValues(4).addOptions(Object.entries(filterLabels).map(([value,label])=>({value,label,default:!!cfg[fields[value]]})));
@@ -36,7 +36,7 @@ export function buildAntiLinkConfigPayload(cfg,page='main'){
   add(c,button('toggle',cfg.antiLinkEnabled?'Desativar':'Ativar',cfg.antiLinkEnabled?ButtonStyle.Danger:ButtonStyle.Success),button('exceptions','Exceções'),button('log','Registros'));
   add(c,button('strict',cfg.antiLinkTicketsOnly?'Reativar modo só tickets':'Proteger tudo, exceto tickets',ButtonStyle.Primary,!!cfg.antiLinkTicketsOnly&&!!cfg.antiLinkEnabled),button('custom','Modo personalizado',ButtonStyle.Secondary,!cfg.antiLinkTicketsOnly));
  }else if(page==='exceptions'){
-  text(c,'## Anti-link › Exceções\nTickets ativos são liberados automaticamente. Exceções abaixo só valem no modo personalizado; no modo só tickets ficam suspensas. Categorias e fóruns abrangem seus canais e tópicos.');
+  text(c,'## Anti-link › Exceções\nTickets ativos são liberados automaticamente. Cargos permitidos podem enviar links e GIFs nos dois modos. As outras exceções só valem no modo personalizado. Categorias e fóruns abrangem seus canais e tópicos.');
   sep(c);
   for(const [key,scope] of Object.entries(scopes)){
    text(c,'**'+scope.label+' ('+count(cfg[scope.field])+')**\n'+refs(cfg[scope.field],key==='roles'));
