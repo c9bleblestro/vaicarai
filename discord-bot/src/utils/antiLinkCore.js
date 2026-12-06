@@ -59,7 +59,9 @@ export function detectBlocked(message,cfg,{staff=false}={}){
  const strict=!!cfg.antiLinkTicketsOnly;
  // Role exceptions permit ordinary links and GIFs, never a blocked Discord invite.
  const roleExempt=list(cfg.antiLinkAllowedRoles).some(id=>id!==message.guildId&&message.member?.roles?.cache?.has(id));
- if(!strict&&(staff||channelException(message,cfg)))return null;
+ // Explicit channel exceptions work in both modes (including their threads).
+ // In strict mode do not implicitly exempt the partnership channel, categories, or forums.
+ if(strict?channelException(message,{antiLinkAllowedChannels:cfg.antiLinkAllowedChannels}):staff||channelException(message,cfg))return null;
  const blockInvites=strict||cfg.antiLinkBlockAll||cfg.antiLinkBlockDiscord;
  const allowed=strict?[]:list(cfg.antiLinkAllowedDomains).map(v=>urlParts(v).host).filter(Boolean);
  let otherBlocked=!roleExempt&&(strict||cfg.antiLinkBlockAll)?gifMedia(message):null;
