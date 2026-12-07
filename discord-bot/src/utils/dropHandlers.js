@@ -8,9 +8,11 @@ import {
   ButtonBuilder,
   ButtonStyle,
   MessageFlags,
+  PermissionFlagsBits,
 } from 'discord.js';
 import prisma from '../database/client.js';
-import { createDrop, getDrop, claimDrop, popPending } from './dropSessions.js';
+import { createDrop, getDrop, claimDrop, popPending, removeDrop, releaseDrop } from './dropSessions.js';
+import { canLaunchDropFor } from './economyPermissions.js';
 
 // ─── Monta o payload V2 do drop (sem barra lateral de cor) ───────────────────
 
@@ -52,146 +54,139 @@ export function buildDropEmbed({ tipo, quantidade, roleId, roleName, descricao, 
   return { components: [container], flags: MessageFlags.IsComponentsV2 };
 }
 
-// ─── Gavetinha: admin escolheu o item ────────────────────────────────────────
-
-export async function handleDropItemSelect(interaction) {
-  const pending = popPending(interaction.guildId, interaction.user.id);
-  if (!pending) {
-    return interaction.update({ content: '❌ Sessão expirada. Use `/drop` novamente.', components: [] });
-  }
-
-  const value = interaction.values[0]; // formato: "cargo:roleId:nome" ou "banner:key:nome"
-  const [tipoItem, ref, ...nameParts] = value.split(':');
-  const itemName = nameParts.join(':');
-
-  const { tipo: tipoPendente, titulo, descricao, imagem, channelId } = pending;
-
-  let dropData;
-  if (tipoItem === 'cargo') {
-    dropData = { guildId: interaction.guildId, tipo: 'cargo', roleId: ref, roleName: itemName, descricao, titulo, imagem };
-  } else {
-    dropData = { guildId: interaction.guildId, tipo: 'banner', bannerKey: ref, roleName: itemName, descricao, titulo, imagem };
-  }
-
-  const dropId = createDrop(dropData);
-  const payload = buildDropEmbed({ ...dropData, dropId });
-
-  // Fecha a gavetinha ephemeral
-  await interaction.update({ content: '✅ Drop lançado!', components: [] });
-
-  // Envia no canal correto
-  const channel = interaction.guild.channels.cache.get(channelId) ?? interaction.channel;
-  await channel.send(payload);
+// Only grant ordinary reward roles the bot can actually assign.
+const sensitivePermissions = [
+  PermissionFlagsBits.Administrator, PermissionFlagsBits.ManageGuild,
+  PermissionFlagsBits.ManageRoles, PermissionFlagsBits.ManageChannels,
+  PermissionFlagsBits.ManageWebhooks, PermissionFlagsBits.KickMembers,
+  PermissionFlagsBits.BanMembers, PermissionFlagsBits.ModerateMembers,
+  PermissionFlagsBits.ManageMessages,
+];
+export function isDropRewardRole(role, guild, botMember) {
+  return Boolean(role && botMember && role.id !== guild.id && !role.managed
+    && role.position < botMember.roles.highest.position && role.editable !== false
+    && !sensitivePermissions.some(permission => role.permissions?.has(permission)));
 }
 
-// ─── Botão: usuário clicou em Resgatar ───────────────────────────────────────
+export function validDropImage(value) {
+  if (!value) return true;
+  try {
+    const url = new URL(value);
+    return ['https:', 'http:'].includes(url.protocol) && !!url.hostname && !url.username && !url.password;
+  } catch { return false; }
+}
 
+export async function publishDrop(channel, data) {
+  if (!channel?.send) throw new Error('Canal indisponível para publicar o drop');
+  const dropId = createDrop(data);
+  try {
+    const payload = buildDropEmbed({ ...data, dropId });
+    await channel.send({ ...payload, allowedMentions: { parse: [] } });
+    return dropId;
+  } catch (error) {
+    removeDrop(dropId);
+    throw error;
+  }
+}
+
+// ─── Gavetinha: membro autorizado escolheu o item ─────────────────────────
+export async function handleDropItemSelect(interaction) {
+  await interaction.deferUpdate();
+  try {
+    const match = /^([a-z0-9-]+):(\d+)$/i.exec(interaction.values?.[0] ?? '');
+    const pending = match && popPending(interaction.guildId, interaction.user.id, match[1]);
+    const item = pending?.choices?.[Number(match?.[2])];
+    if (!item) return interaction.editReply({ content: '❌ Sessão expirada. Use `/drop lancar` novamente.', components: [] });
+    if (!await canLaunchDropFor(interaction)) return interaction.editReply({ content: '❌ Você não tem mais permissão para lançar drops.', components: [] });
+    const { tipo, titulo, descricao, imagem, channelId } = pending;
+    const channel = interaction.guild.channels.cache.get(channelId)
+      ?? await interaction.guild.channels.fetch(channelId).catch(() => null);
+    const data = { guildId: interaction.guildId, channelId, tipo, titulo, descricao, imagem };
+    if (tipo === 'cargo') {
+      const role = await interaction.guild.roles.fetch(item.id).catch(() => null);
+      const botMember = await interaction.guild.members.fetchMe().catch(() => null);
+      if (!isDropRewardRole(role, interaction.guild, botMember)) return interaction.editReply({ content: '❌ Esse cargo não está mais disponível como prêmio.', components: [] });
+      Object.assign(data, { roleId: role.id, roleName: role.name });
+    } else if (tipo === 'banner') {
+      Object.assign(data, { bannerKey: item.key, roleName: item.name });
+    } else return interaction.editReply({ content: '❌ Tipo de drop inválido.', components: [] });
+    await publishDrop(channel, data);
+    return interaction.editReply({ content: '✅ Drop lançado!', components: [] });
+  } catch (error) {
+    console.error('[DROP SELECT]', error);
+    return interaction.editReply({ content: '❌ Não consegui lançar o drop. Verifique as permissões do bot e tente novamente.', components: [] }).catch(() => {});
+  }
+}
+
+// ─── Botão: usuário clicou em Resgatar ─────────────────────────────────────
 export async function handleDropClaim(interaction) {
   const dropId = interaction.customId.slice('drop_claim_'.length);
-  const drop   = getDrop(dropId);
-
-  if (!drop) {
-    return interaction.reply({ content: '❌ Este drop não existe ou já expirou.', ephemeral: true });
+  const drop = getDrop(dropId);
+  if (!drop || drop.guildId !== interaction.guildId || (drop.channelId && drop.channelId !== interaction.channelId)) {
+    return interaction.reply({ content: '❌ Este drop não existe ou já expirou.', flags: MessageFlags.Ephemeral });
   }
-
-  const ganhou = claimDrop(dropId, interaction.user.id);
-  if (!ganhou) {
-    return interaction.reply({ content: '😢 Alguém foi mais rápido! Este drop já foi resgatado.', ephemeral: true });
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+  if (!claimDrop(dropId, interaction.user.id)) {
+    return interaction.editReply('😢 Alguém foi mais rápido! Este drop já foi resgatado.');
   }
-
-  // ── Entregar prêmio ─────────────────────────────────────────────────────────
   let premioTexto;
+  const giveCoins = async quantity => {
+    await prisma.economy.upsert({
+      where: { userId_guildId: { userId: interaction.user.id, guildId: interaction.guildId } },
+      create: { userId: interaction.user.id, guildId: interaction.guildId, balance: quantity },
+      update: { balance: { increment: quantity } },
+    });
+    return `💰 **${Number(quantity).toLocaleString('pt-BR')} moedas**`;
+  };
   try {
     if (drop.tipo === 'coins') {
-      await prisma.economy.upsert({
-        where:  { userId_guildId: { userId: interaction.user.id, guildId: interaction.guildId } },
-        create: { userId: interaction.user.id, guildId: interaction.guildId, balance: drop.quantidade },
-        update: { balance: { increment: drop.quantidade } },
-      });
-      premioTexto = `💰 **${Number(drop.quantidade).toLocaleString('pt-BR')} moedas**`;
-
+      premioTexto = await giveCoins(drop.quantidade);
     } else if (drop.tipo === 'cargo') {
-      const member = await interaction.guild.members.fetch(interaction.user.id).catch(() => null);
-      if (member && drop.roleId) await member.roles.add(drop.roleId).catch(() => {});
-      premioTexto = `👤 **${drop.roleName}**`;
-
+      const role = await interaction.guild.roles.fetch(drop.roleId);
+      const botMember = await interaction.guild.members.fetchMe();
+      if (!isDropRewardRole(role, interaction.guild, botMember)) throw new Error('Cargo de prêmio indisponível');
+      const member = await interaction.guild.members.fetch(interaction.user.id);
+      await member.roles.add(role.id);
+      premioTexto = `👤 **${role.name}**`;
     } else if (drop.tipo === 'aleatorio') {
-      // ── Sorteia moedas ou cargo aleatório do servidor ──────────────────────
-      const member = await interaction.guild.members.fetch(interaction.user.id).catch(() => null);
-
-      // Coleta cargos atribuíveis pelo bot (abaixo do cargo mais alto do bot)
-      await interaction.guild.roles.fetch();
       const botMember = await interaction.guild.members.fetchMe().catch(() => null);
-      const botHighestPos = botMember?.roles?.highest?.position ?? 0;
-      const rolesAtribuiveis = interaction.guild.roles.cache
-        .filter(r => r.id !== interaction.guild.id && !r.managed && r.position < botHighestPos)
-        .toJSON();
-
-      const darCargo = rolesAtribuiveis.length > 0 && Math.random() < 0.5;
-
-      if (darCargo) {
-        const roleSorteado = rolesAtribuiveis[Math.floor(Math.random() * rolesAtribuiveis.length)];
-        if (member) await member.roles.add(roleSorteado.id).catch(() => {});
-        premioTexto = `👤 **${roleSorteado.name}** (cargo aleatório)`;
+      const roles = await interaction.guild.roles.fetch().catch(() => null);
+      const eligible = roles ? [...roles.values()].filter(role => isDropRewardRole(role, interaction.guild, botMember)) : [];
+      if (eligible.length && Math.random() < 0.5) {
+        const role = eligible[Math.floor(Math.random() * eligible.length)];
+        const member = await interaction.guild.members.fetch(interaction.user.id);
+        await member.roles.add(role.id);
+        premioTexto = `👤 **${role.name}** (cargo aleatório)`;
       } else {
         const max = drop.quantidadeMax ?? 1000;
         const min = Math.max(1, Math.floor(max * 0.1));
-        const moedas = Math.floor(Math.random() * (max - min + 1)) + min;
-        await prisma.economy.upsert({
-          where:  { userId_guildId: { userId: interaction.user.id, guildId: interaction.guildId } },
-          create: { userId: interaction.user.id, guildId: interaction.guildId, balance: moedas },
-          update: { balance: { increment: moedas } },
-        });
-        premioTexto = `💰 **${Number(moedas).toLocaleString('pt-BR')} moedas** (sorteado)`;
+        premioTexto = (await giveCoins(Math.floor(Math.random() * (max - min + 1)) + min)) + ' (sorteado)';
       }
-
     } else if (drop.tipo === 'banner') {
-      // Registra a posse do banner (mesmo fluxo da loja)
       await prisma.userPurchase.upsert({
-        where:  { userId_itemType_itemRef: { userId: interaction.user.id, itemType: 'banner', itemRef: drop.bannerKey } },
+        where: { userId_itemType_itemRef: { userId: interaction.user.id, itemType: 'banner', itemRef: drop.bannerKey } },
         create: { userId: interaction.user.id, guildId: interaction.guildId, itemType: 'banner', itemRef: drop.bannerKey },
         update: {},
-      }).catch(() => {});
+      });
       premioTexto = `🖼️ **${drop.roleName}**`;
-
     } else {
       premioTexto = `🎀 ${drop.descricao}`;
     }
-  } catch (err) {
-    console.error('[DROP] Erro ao entregar prêmio:', err);
-    premioTexto = drop.descricao ?? '(prêmio)';
+  } catch (error) {
+    console.error('[DROP CLAIM] Falha ao entregar prêmio:', error);
+    releaseDrop(dropId, interaction.user.id);
+    return interaction.editReply('❌ Não foi possível entregar o prêmio. O drop continua disponível; tente novamente.');
   }
-
-  // ── Atualiza embed — botão desativado + quem ganhou ─────────────────────────
   const hora = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo' });
-
   const updatedContainer = new ContainerBuilder()
-    .addTextDisplayComponents(
-      new TextDisplayBuilder().setContent(
-        [
-          `## ✅ Drop Resgatado!`,
-          '',
-          `🏆 **${interaction.user.displayName}** foi o mais rápido e ganhou ${premioTexto}`,
-          '',
-          `-# Resgatado às ${hora}`,
-        ].join('\n'),
-      ),
-    )
+    .addTextDisplayComponents(new TextDisplayBuilder().setContent([
+      '## ✅ Drop Resgatado!', '', `🏆 **${interaction.user.displayName ?? interaction.user.username}** foi o mais rápido e ganhou ${premioTexto}`, '', `-# Resgatado às ${hora}`,
+    ].join('\n')))
     .addSeparatorComponents(new SeparatorBuilder())
-    .addActionRowComponents(
-      new ActionRowBuilder().addComponents(
-        new ButtonBuilder()
-          .setCustomId(`drop_done_${dropId}`)
-          .setLabel('Resgatado!')
-          .setStyle(ButtonStyle.Secondary)
-          .setDisabled(true),
-      ),
-    );
-
-  await interaction.update({ components: [updatedContainer], flags: MessageFlags.IsComponentsV2 });
-
-  // ── Anúncio público ──────────────────────────────────────────────────────────
-  await interaction.channel.send({
-    content: `🎉 ${interaction.user} foi o primeiro a resgatar o drop e ganhou ${premioTexto}!`,
-  }).catch(() => {});
+    .addActionRowComponents(new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setCustomId(`drop_done_${dropId}`).setLabel('Resgatado!').setStyle(ButtonStyle.Secondary).setDisabled(true),
+    ));
+  await interaction.message.edit({ components: [updatedContainer], flags: MessageFlags.IsComponentsV2, allowedMentions: { parse: [] } }).catch(error => console.warn('[DROP CLAIM] Falha ao atualizar painel:', error?.code ?? error?.name));
+  await interaction.editReply(`✅ Você resgatou o drop: ${premioTexto}!`).catch(() => {});
+  await interaction.channel.send({ content: `🎉 ${interaction.user} foi o primeiro a resgatar o drop e ganhou ${premioTexto}!`, allowedMentions: { users: [interaction.user.id] } }).catch(() => {});
 }
