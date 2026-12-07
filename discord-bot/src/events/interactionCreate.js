@@ -672,6 +672,7 @@ export default {
       if ((interaction.isRoleSelectMenu() || interaction.isChannelSelectMenu() || interaction.isStringSelectMenu()) && interaction.customId?.startsWith('antilink_select_')) return handleAntiLinkCfgSelect(interaction);
 
       if (interaction.isRoleSelectMenu()) {
+        if (interaction.customId.startsWith('drop_role_sel:')) return await handleDropItemSelect(interaction);
         if (interaction.customId === 'boost_roles_select') {
           return handleBoostCfgRoleSelect(interaction);
         }
