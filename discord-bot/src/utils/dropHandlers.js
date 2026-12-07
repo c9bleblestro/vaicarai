@@ -11,7 +11,7 @@ import {
   PermissionFlagsBits,
 } from 'discord.js';
 import prisma from '../database/client.js';
-import { createDrop, getDrop, claimDrop, popPending, removeDrop, releaseDrop } from './dropSessions.js';
+import { createDrop, getDrop, claimDrop, getPending, popPending, removeDrop, releaseDrop } from './dropSessions.js';
 import { canLaunchDropFor } from './economyPermissions.js';
 
 // ─── Monta o payload V2 do drop (sem barra lateral de cor) ───────────────────
@@ -93,10 +93,14 @@ export async function publishDrop(channel, data) {
 export async function handleDropItemSelect(interaction) {
   await interaction.deferUpdate();
   try {
+    const nativeRole = /^drop_role_sel:([a-z0-9-]+)$/i.exec(interaction.customId ?? '');
     const match = /^([a-z0-9-]+):(\d+)$/i.exec(interaction.values?.[0] ?? '');
-    const pending = match && popPending(interaction.guildId, interaction.user.id, match[1]);
-    const item = pending?.choices?.[Number(match?.[2])];
-    if (!item) return interaction.editReply({ content: '❌ Sessão expirada. Use `/drop lancar` novamente.', components: [] });
+    const token = nativeRole?.[1] ?? match?.[1];
+    const pending = token && getPending(interaction.guildId, interaction.user.id, token);
+    const item = nativeRole
+      ? (pending?.tipo === 'cargo' && /^\d{17,20}$/.test(interaction.values?.[0] ?? '') ? { id: interaction.values[0] } : null)
+      : pending?.choices?.[Number(match?.[2])];
+    if (!item) return interaction.editReply({ content: '❌ Sessão expirada ou seleção inválida. Use `/drop lancar` novamente.', components: [] });
     if (!await canLaunchDropFor(interaction)) return interaction.editReply({ content: '❌ Você não tem mais permissão para lançar drops.', components: [] });
     const { tipo, titulo, descricao, imagem, channelId } = pending;
     const channel = interaction.guild.channels.cache.get(channelId)
@@ -105,11 +109,16 @@ export async function handleDropItemSelect(interaction) {
     if (tipo === 'cargo') {
       const role = await interaction.guild.roles.fetch(item.id).catch(() => null);
       const botMember = await interaction.guild.members.fetchMe().catch(() => null);
-      if (!isDropRewardRole(role, interaction.guild, botMember)) return interaction.editReply({ content: '❌ Esse cargo não está mais disponível como prêmio.', components: [] });
+      if (!isDropRewardRole(role, interaction.guild, botMember)) {
+        if (nativeRole) return interaction.editReply({ content: '❌ Esse cargo não pode ser usado como prêmio: verifique as permissões e a hierarquia. Escolha outro cargo na lista abaixo.' });
+        return interaction.editReply({ content: '❌ Esse cargo não está mais disponível como prêmio.', components: [] });
+      }
       Object.assign(data, { roleId: role.id, roleName: role.name });
     } else if (tipo === 'banner') {
       Object.assign(data, { bannerKey: item.key, roleName: item.name });
     } else return interaction.editReply({ content: '❌ Tipo de drop inválido.', components: [] });
+    // Atomically consume only after validation; repeated clicks cannot publish twice.
+    if (!popPending(interaction.guildId, interaction.user.id, token)) return interaction.editReply({ content: '❌ Esta seleção já foi utilizada ou expirou.', components: [] });
     await publishDrop(channel, data);
     return interaction.editReply({ content: '✅ Drop lançado!', components: [] });
   } catch (error) {
