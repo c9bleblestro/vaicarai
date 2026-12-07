@@ -35,6 +35,11 @@ export function setPending(guildId, userId, data) {
   setTimeout(() => { if (pending.get(key) === data) pending.delete(key); }, 5 * 60 * 1000).unref?.(); // expira em 5 min
 }
 
+export function getPending(guildId, userId, token) {
+  const data = pending.get(pendingKey(guildId, userId));
+  return data && data.token === token ? data : null;
+}
+
 export function popPending(guildId, userId, token = null) {
   const key = pendingKey(guildId, userId);
   const data = pending.get(key) ?? null;
