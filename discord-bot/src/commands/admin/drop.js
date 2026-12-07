@@ -1,6 +1,7 @@
 import {
   SlashCommandBuilder,
   ActionRowBuilder,
+  RoleSelectMenuBuilder,
   StringSelectMenuBuilder,
   StringSelectMenuOptionBuilder,
   MessageFlags,
@@ -147,9 +148,19 @@ export default {
       if (tipo === 'cargo') {
         const roles = await interaction.guild.roles.fetch();
         const botMember = await interaction.guild.members.fetchMe().catch(() => null);
-        choices = [...roles.values()].filter(r => isDropRewardRole(r, interaction.guild, botMember))
-          .sort((a, b) => b.position - a.position).slice(0, 25)
-          .map(r => ({ id: r.id, name: r.name, description: 'Cargo do servidor' }));
+        const eligible = [...roles.values()].filter(r => isDropRewardRole(r, interaction.guild, botMember));
+        if (!eligible.length) return interaction.editReply('❌ Nenhum cargo de prêmio disponível. Verifique a hierarquia e a permissão Gerenciar Cargos do bot.');
+        const token = randomUUID();
+        const menu = new RoleSelectMenuBuilder()
+          .setCustomId('drop_role_sel:' + token)
+          .setPlaceholder('Pesquisar ou selecionar um cargo…')
+          .setMinValues(1)
+          .setMaxValues(1);
+        setPending(interaction.guildId, interaction.user.id, { ...base, token });
+        return interaction.editReply({
+          content: '## 🎁 Escolher cargo do DROP\n**' + eligible.length + ' cargos elegíveis** · Pesquise pelo nome na lista.\n-# Cargos administrativos, integrados ou fora da hierarquia do bot não podem ser premiados.',
+          components: [new ActionRowBuilder().addComponents(menu)],
+        });
       } else if (tipo === 'banner') {
         const custom = await prisma.customBanner.findMany({
           where: { guildId: interaction.guildId, active: true },
