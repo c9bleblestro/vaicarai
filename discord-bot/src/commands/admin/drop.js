@@ -1,15 +1,16 @@
 import {
   SlashCommandBuilder,
-  PermissionFlagsBits,
   ActionRowBuilder,
   StringSelectMenuBuilder,
   StringSelectMenuOptionBuilder,
   MessageFlags,
 } from 'discord.js';
 import prisma from '../../database/client.js';
-import { BANNERS, buildBannerUrl } from '../../utils/shopData.js';
+import { BANNERS } from '../../utils/shopData.js';
 import { setPending } from '../../utils/dropSessions.js';
-import { configuredDropRoleIds } from '../../utils/economyPermissions.js';
+import { canConfigureDropRoles, canLaunchDropFor } from '../../utils/economyPermissions.js';
+import { isDropRewardRole, validDropImage, publishDrop } from '../../utils/dropHandlers.js';
+import { randomUUID } from 'node:crypto';
 
 const DROP_ROLE_OPTIONS = ['cargo1', 'cargo2', 'cargo3', 'cargo4', 'cargo5'];
 
@@ -51,44 +52,15 @@ function addLaunchOptions(subcommand) {
     );
 }
 
-async function canLaunchDrop(interaction) {
-  const config = await prisma.guildConfig.findUnique({
-    where: { guildId: interaction.guildId },
-    select: { dropAllowedRoles: true },
-  });
-  const allowedRoleIds = configuredDropRoleIds(config);
-  const hasManageGuild = interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild);
-
-  if (!allowedRoleIds.length) {
-    if (!hasManageGuild) {
-      await interaction.reply({
-        content: '❌ Apenas membros com **Gerenciar Servidor** podem lançar drops. Um administrador pode liberar cargos em `/drop cargos`.',
-        ephemeral: true,
-      });
-      return false;
-    }
-    return true;
-  }
-
-  const hasAllowedRole = allowedRoleIds.some(roleId => interaction.member?.roles?.cache?.has(roleId));
-  if (!hasAllowedRole) {
-    await interaction.reply({
-      content: '❌ Você não possui um dos cargos autorizados para lançar drops.',
-      ephemeral: true,
-    });
-    return false;
-  }
-  return true;
-}
-
 async function configureDropRoles(interaction) {
-  if (!interaction.guildId || !interaction.memberPermissions?.has(PermissionFlagsBits.Administrator)) {
+  if (!canConfigureDropRoles(interaction)) {
     return interaction.reply({
       content: '❌ Apenas membros com a permissão **Administrador** podem configurar os cargos permitidos para lançar drops.',
       ephemeral: true,
     });
   }
 
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
   const clear = interaction.options.getBoolean('limpar') ?? false;
   const roles = DROP_ROLE_OPTIONS
     .map(optionName => interaction.options.getRole(optionName))
@@ -100,24 +72,21 @@ async function configureDropRoles(interaction) {
       create: { guildId: interaction.guildId, dropAllowedRoles: null },
       update: { dropAllowedRoles: null },
     });
-    return interaction.reply({
-      content: '✅ Restrição de cargos removida. Agora quem tiver **Gerenciar Servidor** poderá lançar drops, mas todos continuarão respeitando os cooldowns da economia.',
-      ephemeral: true,
+    return interaction.editReply({
+      content: '✅ Restrição de cargos removida. Administradores e membros com **Gerenciar Servidor** poderão lançar drops, mas todos continuarão respeitando os cooldowns da economia.',
     });
   }
 
   if (!roles.length) {
-    return interaction.reply({
+    return interaction.editReply({
       content: '❌ Selecione pelo menos um cargo ou use `limpar: Sim` para remover a restrição.',
-      ephemeral: true,
     });
   }
 
   const invalidRole = roles.find(role => role.managed || role.id === interaction.guildId);
   if (invalidRole) {
-    return interaction.reply({
+    return interaction.editReply({
       content: '❌ Cargos integrados do Discord e o cargo @everyone não podem ser autorizados.',
-      ephemeral: true,
     });
   }
 
@@ -128,9 +97,8 @@ async function configureDropRoles(interaction) {
     update: { dropAllowedRoles: roleIds.join(',') },
   });
 
-  return interaction.reply({
-    content: `✅ Cargos autorizados para drops: ${roleIds.map(roleId => `<@&${roleId}>`).join(', ')}.\nMembros com esses cargos também ficam sem cooldown nos comandos de economia e pesca.`,
-    ephemeral: true,
+  return interaction.editReply({
+    content: `✅ Administradores e estes cargos podem lançar drops: ${roleIds.map(roleId => `<@&${roleId}>`).join(', ')}.\nMembros com esses cargos também ficam sem cooldown nos comandos de economia e pesca.`,
   });
 }
 
@@ -155,153 +123,58 @@ export default {
   name: 'drop',
 
   async execute(interaction) {
-    const subcommand = interaction.options.getSubcommand();
-    if (subcommand === 'cargos') return configureDropRoles(interaction);
-    if (!(await canLaunchDrop(interaction))) return;
-
-    const tipo      = interaction.options.getString('tipo');
-    const quantidade = interaction.options.getInteger('quantidade');
-    const descricao = interaction.options.getString('descricao');
-    const titulo    = interaction.options.getString('titulo');
-    const imagem    = interaction.options.getString('imagem');
-
-    // ── Moedas: vai direto ────────────────────────────────────────────────────
-    if (tipo === 'coins') {
-      if (!quantidade) {
-        return interaction.reply({ content: '❌ Informe a **quantidade** de moedas para este drop.', ephemeral: true });
+    try {
+      if (interaction.options.getSubcommand() === 'cargos') return await configureDropRoles(interaction);
+      await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+      if (!await canLaunchDropFor(interaction)) {
+        return interaction.editReply('❌ Apenas administradores ou membros com os cargos autorizados podem lançar drops.');
       }
-      const { buildDropEmbed } = await import('../../utils/dropHandlers.js');
-      const { createDrop }     = await import('../../utils/dropSessions.js');
-
-      const dropId = createDrop({ guildId: interaction.guildId, tipo: 'coins', quantidade, descricao, titulo, imagem });
-      const payload = buildDropEmbed({ tipo: 'coins', quantidade, descricao, titulo, imagem, dropId });
-
-      await interaction.reply({ content: '✅ Drop lançado!', ephemeral: true });
-      return interaction.channel.send(payload);
-    }
-
-    // ── Aleatório: vai direto, prêmio sorteado na hora do resgate ────────────
-    if (tipo === 'aleatorio') {
-      const { buildDropEmbed } = await import('../../utils/dropHandlers.js');
-      const { createDrop }     = await import('../../utils/dropSessions.js');
-
-      const dropId = createDrop({
-        guildId: interaction.guildId,
-        tipo: 'aleatorio',
-        quantidadeMax: quantidade ?? 1000,
-        descricao,
-        titulo,
-        imagem,
-      });
-      const payload = buildDropEmbed({ tipo: 'aleatorio', descricao, titulo, imagem, dropId });
-
-      await interaction.reply({ content: '✅ Drop aleatório lançado!', ephemeral: true });
-      return interaction.channel.send(payload);
-    }
-
-    // ── Personalizado: vai direto ─────────────────────────────────────────────
-    if (tipo === 'personalizado') {
-      if (!descricao) {
-        return interaction.reply({ content: '❌ Informe a **descrição** do prêmio para este drop.', ephemeral: true });
+      const tipo = interaction.options.getString('tipo');
+      const quantidade = interaction.options.getInteger('quantidade');
+      const descricao = interaction.options.getString('descricao');
+      const titulo = interaction.options.getString('titulo');
+      const imagem = interaction.options.getString('imagem')?.trim() || null;
+      if (!validDropImage(imagem)) return interaction.editReply('❌ Informe uma URL de imagem válida (http ou https).');
+      const base = { guildId: interaction.guildId, channelId: interaction.channelId, tipo, descricao, titulo, imagem };
+      if (tipo === 'coins' || tipo === 'aleatorio' || tipo === 'personalizado') {
+        if (tipo === 'coins' && (!Number.isInteger(quantidade) || quantidade < 1 || quantidade > 1_000_000)) return interaction.editReply('❌ Informe uma quantidade válida de moedas.');
+        if (tipo === 'personalizado' && !descricao?.trim()) return interaction.editReply('❌ Informe a descrição do prêmio.');
+        if (tipo === 'aleatorio' && quantidade !== null && (!Number.isInteger(quantidade) || quantidade < 1 || quantidade > 1_000_000)) return interaction.editReply('❌ Informe um limite válido de moedas.');
+        await publishDrop(interaction.channel, { ...base, quantidade, quantidadeMax: quantidade ?? 1000 });
+        return interaction.editReply('✅ Drop lançado!');
       }
-      const { buildDropEmbed } = await import('../../utils/dropHandlers.js');
-      const { createDrop }     = await import('../../utils/dropSessions.js');
-
-      const dropId = createDrop({ guildId: interaction.guildId, tipo: 'personalizado', descricao, titulo, imagem });
-      const payload = buildDropEmbed({ tipo: 'personalizado', descricao, titulo, imagem, dropId });
-
-      await interaction.reply({ content: '✅ Drop lançado!', ephemeral: true });
-      return interaction.channel.send(payload);
-    }
-
-    // ── Cargo / Banner: mostra gavetinha ─────────────────────────────────────
-    await interaction.deferReply({ ephemeral: true });
-
-    // Salva estado pendente (titulo, descricao, imagem, canal)
-    setPending(interaction.guildId, interaction.user.id, {
-      tipo, titulo, descricao, imagem,
-      channelId: interaction.channelId,
-    });
-
-    let selectMenu;
-
-    if (tipo === 'cargo') {
-      await interaction.guild.roles.fetch();
-      const botMember = await interaction.guild.members.fetchMe().catch(() => null);
-      const botHighestPos = botMember?.roles?.highest?.position ?? 0;
-
-      const cargos = interaction.guild.roles.cache
-        .filter(r =>
-          r.id !== interaction.guild.id &&
-          !r.managed &&
-          r.position < botHighestPos,
-        )
-        .sort((a, b) => b.position - a.position)
-        .toJSON();
-
-      if (!cargos.length) {
-        return interaction.editReply({ content: '❌ Nenhum cargo disponível neste servidor.' });
-      }
-
-      selectMenu = new StringSelectMenuBuilder()
+      let choices;
+      if (tipo === 'cargo') {
+        const roles = await interaction.guild.roles.fetch();
+        const botMember = await interaction.guild.members.fetchMe().catch(() => null);
+        choices = [...roles.values()].filter(r => isDropRewardRole(r, interaction.guild, botMember))
+          .sort((a, b) => b.position - a.position).slice(0, 25)
+          .map(r => ({ id: r.id, name: r.name, description: 'Cargo do servidor' }));
+      } else if (tipo === 'banner') {
+        const custom = await prisma.customBanner.findMany({
+          where: { guildId: interaction.guildId, active: true },
+          select: { key: true, name: true, description: true },
+        });
+        choices = [...new Map([...BANNERS, ...custom].map(b => [b.key, b])).values()].slice(0, 25);
+      } else return interaction.editReply('❌ Tipo de drop inválido.');
+      if (!choices.length) return interaction.editReply(tipo === 'cargo' ? '❌ Nenhum cargo de prêmio disponível. Verifique a hierarquia e a permissão Gerenciar Cargos do bot.' : '❌ Nenhum banner ativo na loja.');
+      const token = randomUUID();
+      const menu = new StringSelectMenuBuilder()
         .setCustomId('drop_item_sel')
-        .setPlaceholder('Escolha o cargo do drop…')
-        .addOptions(
-          cargos.slice(0, 25).map(c =>
-            new StringSelectMenuOptionBuilder()
-              .setValue(`cargo:${c.id}:${c.name}`)
-              .setLabel(c.name.slice(0, 100))
-              .setDescription(`Cargo do servidor`)
-              .setEmoji('👤'),
-          ),
-        );
-    } else {
-      // banner
-      const customBanners = await prisma.customBanner.findMany({
-        where: { guildId: interaction.guildId, active: true },
-        select: {
-          key: true,
-          name: true,
-          description: true,
-          price: true,
-          imageUrl: true,
-          emoji: true,
-        },
-      });
-
-      const allBanners = [
-        ...BANNERS,
-        ...customBanners.map(c => ({
-          key: c.key, name: c.name, description: c.description || '',
-          price: c.price, imageUrl: buildBannerUrl(c.imageUrl), emoji: c.emoji,
-        })),
-      ];
-
-      if (!allBanners.length) {
-        return interaction.editReply({ content: '❌ Nenhum banner disponível.' });
-      }
-
-      selectMenu = new StringSelectMenuBuilder()
-        .setCustomId('drop_item_sel')
-        .setPlaceholder('Escolha o banner do drop…')
-        .addOptions(
-          allBanners.slice(0, 25).map(b => {
-            const opt = new StringSelectMenuOptionBuilder()
-              .setValue(`banner:${b.key}:${b.name}`)
-              .setLabel(b.name.slice(0, 100))
-              .setDescription((b.description || `🖼️ Banner`).slice(0, 100));
-
-            const match = String(b.emoji ?? '').match(/^<(a?):([^:>\s]+):(\d+)>$/);
-            if (match) opt.setEmoji({ animated: match[1] === 'a', name: match[2], id: match[3] });
-            else if (b.emoji) opt.setEmoji(b.emoji);
-
-            return opt;
-          }),
-        );
+        .setPlaceholder(tipo === 'cargo' ? 'Escolha o cargo do drop…' : 'Escolha o banner do drop…')
+        .addOptions(choices.map((item, index) => new StringSelectMenuOptionBuilder()
+          .setValue(token + ':' + index)
+          .setLabel(String(item.name || 'Prêmio').slice(0, 100))
+          .setDescription(String(item.description || (tipo === 'cargo' ? 'Cargo do servidor' : 'Banner')).slice(0, 100))
+          .setEmoji(tipo === 'cargo' ? '👤' : '🖼️')));
+      setPending(interaction.guildId, interaction.user.id, { ...base, token, choices });
+      return interaction.editReply({ content: 'Escolha o item para o drop:', components: [new ActionRowBuilder().addComponents(menu)] });
+    } catch (error) {
+      console.error('[DROP COMMAND]', error);
+      const payload = { content: '❌ Não consegui executar o drop. Verifique as permissões do bot e tente novamente.', components: [] };
+      if (interaction.deferred || interaction.replied) return interaction.editReply(payload).catch(() => {});
+      return interaction.reply({ ...payload, flags: MessageFlags.Ephemeral }).catch(() => {});
     }
-
-    const row = new ActionRowBuilder().addComponents(selectMenu);
-    return interaction.editReply({ content: `Escolha o item para o drop:`, components: [row] });
   },
 
   async executePrefix(message) {
