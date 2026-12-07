@@ -12,7 +12,6 @@ import { setPending } from '../../utils/dropSessions.js';
 import { configuredDropRoleIds } from '../../utils/economyPermissions.js';
 
 const DROP_ROLE_OPTIONS = ['cargo1', 'cargo2', 'cargo3', 'cargo4', 'cargo5'];
-const DROP_CONFIGURATOR_ID = '1527094211176828951';
 
 function addLaunchOptions(subcommand) {
   return subcommand
@@ -83,9 +82,9 @@ async function canLaunchDrop(interaction) {
 }
 
 async function configureDropRoles(interaction) {
-  if (interaction.user.id !== DROP_CONFIGURATOR_ID) {
+  if (!interaction.guildId || !interaction.memberPermissions?.has(PermissionFlagsBits.Administrator)) {
     return interaction.reply({
-      content: '❌ Apenas o responsável autorizado pode configurar os cargos permitidos para lançar drops.',
+      content: '❌ Apenas membros com a permissão **Administrador** podem configurar os cargos permitidos para lançar drops.',
       ephemeral: true,
     });
   }
