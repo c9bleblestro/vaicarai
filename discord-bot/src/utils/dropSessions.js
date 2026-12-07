@@ -9,7 +9,7 @@ let _counter   = 0;
 export function createDrop(data) {
   const id = `${Date.now()}_${++_counter}`;
   drops.set(id, { ...data, claimed: false, claimedBy: null, claimedAt: null });
-  setTimeout(() => drops.delete(id), 24 * 60 * 60 * 1000); // expira em 24h
+  setTimeout(() => drops.delete(id), 24 * 60 * 60 * 1000).unref?.(); // expira em 24h
   return id;
 }
 
@@ -32,12 +32,24 @@ function pendingKey(guildId, userId) { return `${guildId}:${userId}`; }
 export function setPending(guildId, userId, data) {
   const key = pendingKey(guildId, userId);
   pending.set(key, data);
-  setTimeout(() => pending.delete(key), 5 * 60 * 1000); // expira em 5 min
+  setTimeout(() => { if (pending.get(key) === data) pending.delete(key); }, 5 * 60 * 1000).unref?.(); // expira em 5 min
 }
 
-export function popPending(guildId, userId) {
+export function popPending(guildId, userId, token = null) {
   const key = pendingKey(guildId, userId);
   const data = pending.get(key) ?? null;
+  if (!data || (token !== null && data.token !== token)) return null;
   pending.delete(key);
   return data;
+}
+
+export function removeDrop(id) { return drops.delete(id); }
+
+export function releaseDrop(id, userId) {
+  const drop = drops.get(id);
+  if (!drop || !drop.claimed || drop.claimedBy !== userId) return false;
+  drop.claimed = false;
+  drop.claimedBy = null;
+  drop.claimedAt = null;
+  return true;
 }
