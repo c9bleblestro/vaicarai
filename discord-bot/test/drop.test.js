@@ -82,23 +82,34 @@ test('failed send does not leave an active drop or report success', async () => 
   assert.equal(getDrop(id), null);
 });
 
-test('reward role picker rejects privileged roles and uses bounded session values', async () => {
-  const role = { id: roleId, name: 'Prêmio ' + 'a'.repeat(92), position:1, managed:false, editable:true, permissions:ordinary };
-  const botMember = { roles: { highest: { position:10 } } };
-  const dangerous = { ...role, id:'900000000000000005', permissions:admin };
+test('native role picker can select a role beyond 25 and rejects privileged choices without closing', async () => {
+  const botMember = { roles: { highest: { position:100 } } };
+  const roles = Array.from({length:60},(_,i)=>({id:String(900000000000000100n+BigInt(i)),name:'Prêmio '+i,position:i+1,managed:false,editable:true,permissions:ordinary}));
+  const dangerous = { ...roles[0], id:'900000000000000999', permissions:admin };
+  const all = new Map([...roles,dangerous].map(role=>[role.id,role]));
   const i = fakeInteraction();
-  i.guild = { id:guildId, roles:{ fetch:async id => id ? role : new Map([[roleId,role],[dangerous.id,dangerous]]) }, members:{ fetchMe:async () => botMember }, channels:{ cache:new Map([[channelId,i.channel]]) } };
+  i.guild = { id:guildId, roles:{ fetch:async id => id ? all.get(id) : all }, members:{ fetchMe:async () => botMember }, channels:{ cache:new Map([[channelId,i.channel]]) } };
   assert.equal(isDropRewardRole(dangerous,i.guild,botMember), false);
   i.options.getString = key => key === 'tipo' ? 'cargo' : null;
   await dropCommand.execute(i);
-  const menu = i.replies.at(-1).components[0].toJSON().components[0];
-  assert.equal(menu.options.length,1);
-  assert.ok(menu.options[0].value.length <= 100);
-  i.values = [menu.options[0].value];
+  const response = i.replies.at(-1);
+  assert.match(response.content,/60 cargos elegíveis/);
+  const menu = response.components[0].toJSON().components[0];
+  assert.equal(menu.type,6);
+  assert.equal(menu.max_values,1);
+  assert.match(menu.custom_id,/^drop_role_sel:/);
+  i.customId = menu.custom_id;
+  i.values = [dangerous.id];
+  await handleDropItemSelect(i);
+  assert.equal(i.sent.length,0);
+  assert.match(i.replies.at(-1).content,/Escolha outro cargo/);
+  i.values = [roles[0].id]; // bottom of the old position-sorted list
   await handleDropItemSelect(i);
   assert.equal(i.sent.length,1);
   const id = sentDropId(i.sent[0]);
-  assert.equal(getDrop(id).roleId,roleId);
+  assert.equal(getDrop(id).roleId,roles[0].id);
+  await handleDropItemSelect(i);
+  assert.equal(i.sent.length,1);
   removeDrop(id);
 });
 
