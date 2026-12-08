@@ -97,6 +97,8 @@ jobs:
           node --check src/utils/economyCards.js
       - name: Prepare isolated test database
         run: npx prisma db push --skip-generate
+      - name: Test ticket creation and stale role handling
+        run: node --test test/ticketOpening.test.js
       - name: Test simplified partnership configuration
         run: node --test test/partnershipConfig.test.js
       - name: Test drop permissions and prize delivery

@@ -44,6 +44,7 @@ import {getInstaVotes,toggleInstaVote,updateInstaCounts,serializeInstaPost} from
 import { buildTicketConfigPayload, buildTellonymConfigPayload, buildWelcomeConfigPayload, buildWelcomeV2, buildTicketPanelV2, buildTellonymPanelV2, buildTellonymComposerPanelV2, buildTellonymIdentityPanelV2, DEFAULT_TICKET_TEXT, DEFAULT_TICKET_OPEN_TEXT, DEFAULT_TELLONYM_TEXT, formatDeleteTime } from '../utils/configPanels.js';
 import { buildMenuOptsPanel, buildOptionDetailPanel, buildAddOptionModal, buildEditOptionModal, parseIdList } from '../utils/ticketMenuHandlers.js';
 import { buildPartnerConfigPayload } from '../utils/partnershipPanels.js';
+import { resolveTicketOpening, ticketIds } from '../utils/ticketOpening.js';
 import { handlePartnerSelection, validPartnerChannel, normalizePartnerNumber } from '../utils/partnershipConfig.js';
 import {
   canAssumeTicket,
@@ -988,29 +989,12 @@ export default {
           const ticketNumber = ticketCount + 1;
 
           const partnershipTicket = isPartnershipTicket(option.label);
-          const pingRole = idList(
-            option.pingRole,
-            config?.ticketPingRole,
-            partnershipTicket ? config?.partnerResponsibleRole : null,
-          ).join(',');
-          const pingUser = option.pingUser || config?.ticketPingUser || null;
-
-          const permissionOverwrites = [
-            { id: guild.roles.everyone, deny:  [PermissionFlagsBits.ViewChannel] },
-            { id: interaction.user.id,  allow: [...TICKET_OWNER_PERMISSIONS] },
-            { id: client.user.id,       allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory, PermissionFlagsBits.ManageChannels, PermissionFlagsBits.AttachFiles, PermissionFlagsBits.EmbedLinks] },
-          ];
-          if (pingRole) {
-            for (const rId of idList(pingRole)) {
-              permissionOverwrites.push({ id: rId, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory] });
-            }
-          }
-
-          let category = null;
-          if (config?.ticketCategory) {
-            const cat = guild.channels.cache.get(config.ticketCategory);
-            if (cat && cat.type === ChannelType.GuildCategory) category = config.ticketCategory;
-          }
+          const {roleIds: validTicketRoles, category, permissionOverwrites} = await resolveTicketOpening(
+            guild, interaction.user.id, client.user.id, config?.ticketCategory,
+            option.pingRole, config?.ticketPingRole, partnershipTicket ? config?.partnerResponsibleRole : null,
+          );
+          const pingRole = validTicketRoles.join(',');
+          const pingUser = ticketIds(option.pingUser || config?.ticketPingUser).join(',');
 
           const channel = await guild.channels.create({
             name:  `${option.emoji || '📌'}・${option.label}・N°${ticketNumber}`,
@@ -1063,9 +1047,9 @@ export default {
 
             if (partnershipTicket) {
               const partnershipPingMessage = await channel.send({
-                content: `${pingRoleMentions || `<@&${guild.roles.everyone.id}>`}\n🤝 **Atendimento de parceria solicitado.** Um atendente responsável foi chamado para analisar este ticket.`,
+                content: `${pingRoleMentions ? pingRoleMentions+'\n' : ''}🤝 **Atendimento de parceria solicitado.** ${pingRoleIds.length?'Um atendente responsável foi chamado para analisar este ticket.':'Aguardando a equipe de atendimento.'}`,
                 allowedMentions: {
-                  roles: pingRoleIds.length > 0 ? pingRoleIds : [guild.roles.everyone.id],
+                  parse: [], roles: pingRoleIds,
                 },
               });
               setTimeout(() => partnershipPingMessage.delete().catch(() => {}), 1_000);
@@ -1817,27 +1801,9 @@ export default {
           const ticketCount  = await prisma.ticket.count({ where: { guildId: guild.id } });
           const ticketNumber = ticketCount + 1;
 
-          const permissionOverwrites = [
-            { id: guild.roles.everyone, deny:  [PermissionFlagsBits.ViewChannel] },
-            { id: interaction.user.id,  allow: [...TICKET_OWNER_PERMISSIONS] },
-            { id: client.user.id,       allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory, PermissionFlagsBits.ManageChannels, PermissionFlagsBits.AttachFiles, PermissionFlagsBits.EmbedLinks] },
-          ];
-
-          if (config?.ticketPingRole) {
-            const pingRoleIds = config.ticketPingRole.split(',').map(s => s.trim()).filter(Boolean);
-            for (const rId of pingRoleIds) {
-              permissionOverwrites.push({
-                id: rId,
-                allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory],
-              });
-            }
-          }
-
-          let category = null;
-          if (config?.ticketCategory) {
-            const cat = guild.channels.cache.get(config.ticketCategory);
-            if (cat && cat.type === ChannelType.GuildCategory) category = config.ticketCategory;
-          }
+          const {roleIds: validTicketRoles, category, permissionOverwrites} = await resolveTicketOpening(
+            guild, interaction.user.id, client.user.id, config?.ticketCategory, config?.ticketPingRole,
+          );
 
           const channel = await guild.channels.create({
             name: `📌・${interaction.user.username}・N°${ticketNumber}`,
@@ -1854,9 +1820,7 @@ export default {
           const memberAvatar = interaction.member?.displayAvatarURL({ size: 128, extension: 'png' }) ?? interaction.user.displayAvatarURL({ size: 128, extension: 'png' });
           const memberName   = interaction.member?.displayName ?? interaction.user.username;
 
-          const pingRoleMentions = config?.ticketPingRole
-            ? config.ticketPingRole.split(',').map(s => `<@&${s.trim()}>`).filter(Boolean).join(' ')
-            : '';
+          const pingRoleMentions = validTicketRoles.map(id => `<@&${id}>`).join(' ');
           const pingUserMentions = config?.ticketPingUser
             ? config.ticketPingUser.split(',').map(s => `<@${s.trim()}>`).filter(Boolean).join(' ')
             : '';
@@ -1874,8 +1838,8 @@ export default {
           });
 
           try {
-            const pingRoleIds = idList(config?.ticketPingRole);
-            const pingUserIds = idList(config?.ticketPingUser);
+            const pingRoleIds = validTicketRoles;
+            const pingUserIds = ticketIds(config?.ticketPingUser);
             const pingMessage = await channel.send({
               content: pingLine,
               allowedMentions: {
@@ -4715,7 +4679,7 @@ export default {
               new ContainerBuilder().addTextDisplayComponents(
                 new TextDisplayBuilder().setContent(
                   '## ❌ Não foi possível concluir esta ação\n\n' +
-                  'O painel não conseguiu carregar os dados agora. Abra a loja ou o perfil novamente e tente mais uma vez.',
+                  (['ticket_menu_sel','ticket_open'].includes(interaction.customId) ? 'Não foi possível abrir o ticket. A equipe deve verificar as permissões e configurações de atendimento.' : 'O painel não conseguiu carregar os dados agora. Abra-o novamente e tente mais uma vez.'),
                 ),
               ),
             ],
