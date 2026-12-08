@@ -162,8 +162,6 @@ import {
   handleBumpCfgBtn,
   handleBumpCfgChannelSelect,
   handleBumpCfgRoleSelect,
-  handlePresencedCfgBtn,
-  handlePresencedCfgModal,
   handleMentionReactionInteraction,
 } from '../utils/painelHandlers.js';
 import { handleRolePermissionsInteraction } from '../utils/rolePermissionsPanel.js';
@@ -1680,7 +1678,7 @@ export default {
         }
 
         if (customId.startsWith('presenced_')) {
-          return handlePresencedCfgBtn(interaction);
+          return interaction.reply({ content: 'O RPC foi removido do Substancy. Abra /painel para acessar as funções atuais.', flags: MessageFlags.Ephemeral });
         }
 
         if (customId.startsWith('antilink_')) {
@@ -3908,7 +3906,7 @@ export default {
         }
 
         if (interaction.customId.startsWith('presenced_modal_')) {
-          return handlePresencedCfgModal(interaction);
+          return interaction.reply({ content: 'O RPC foi removido do Substancy.', flags: MessageFlags.Ephemeral });
         }
 
         // ── PAINEL CENTRAL: Modals do mini-config Instagram ───────────
