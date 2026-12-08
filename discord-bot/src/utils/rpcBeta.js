@@ -99,7 +99,7 @@ export async function callback(req,res,url) {
   if (!c || req.method !== 'GET') return finish(404,'Indisponível.');
   try {
     const nonce=url.searchParams.get('state'), code=url.searchParams.get('code');
-    if (!nonce || !/^[A-Za-z0-9_-]{43}$/.test(nonce) || !code || code.length>1024) return finish(400,'Autorização inválida ou cancelada. Volte ao Discord e use /rpc vincular.');
+    if (!nonce || !/^[A-Za-z0-9_-]{43}$/.test(nonce) || !code || code.length>1024) return finish(400,'Autorização inválida ou cancelada. Volte ao Discord, abra /rpc e clique em Vincular Discord.');
     await init();
     const rows=await prisma.$queryRawUnsafe('DELETE FROM gamestancy_rpc.oauth_states WHERE digest=$1 AND expires>now() RETURNING user_id',hash(nonce));
     const id=rows[0]?.user_id;
@@ -114,7 +114,7 @@ export async function callback(req,res,url) {
       }
       await prisma.$executeRawUnsafe('INSERT INTO gamestancy_rpc.accounts (user_id,credentials) VALUES ($1,$2) ON CONFLICT (user_id) DO UPDATE SET credentials=EXCLUDED.credentials,enabled=false,last_error=NULL',id,seal(c,id,t));
     });
-    return finish(200,'Conta vinculada ao GAMESTANCY. Volte ao Discord e use /rpc configurar. Nenhuma atividade foi ativada automaticamente.');
+    return finish(200,'Conta vinculada ao GAMESTANCY. Volte ao Discord e clique em Atualizar no painel /rpc. Nenhuma atividade foi ativada automaticamente.');
   } catch { return finish(400,'Não foi possível vincular. Confira a conta e as permissões do aplicativo e tente novamente.'); }
 }
 export function buildActivity(c,settings) {
@@ -163,7 +163,7 @@ export async function action(c,id,sub,settings) {
       if(row?.enabled) throw Error('Desative a atividade antes de editar o modelo.');
       buildActivity(c,settings);
       await prisma.$executeRawUnsafe('INSERT INTO gamestancy_rpc.accounts (user_id,activity) VALUES ($1,$2::jsonb) ON CONFLICT (user_id) DO UPDATE SET activity=EXCLUDED.activity',id,JSON.stringify(settings));
-      return 'Modelo salvo. Use /rpc ativar para publicar.';
+      return 'Modelo salvo. Clique em Ativar RPC para publicar.';
     }
     if(sub==='ativar'){
       if(!row?.credentials || !row.activity) throw Error('Vincule a conta e configure sua atividade primeiro.');
