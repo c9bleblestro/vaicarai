@@ -45,6 +45,9 @@ jobs:
       - name: Check syntax
         run: |
           node --check src/index.js
+          node --check src/utils/rpcPanel.js
+          node --check src/utils/rpcBeta.js
+          node --check src/commands/general/rpc.js
           node --check src/utils/instaFeed.js
           node --check src/events/messageCreate.js
           node --check src/events/interactionCreate.js
@@ -97,6 +100,8 @@ jobs:
           node --check src/utils/economyCards.js
       - name: Prepare isolated test database
         run: npx prisma db push --skip-generate
+      - name: Test RPC studio controls
+        run: node --test test/rpcPanel.test.js
       - name: Test simplified partnership configuration
         run: node --test test/partnershipConfig.test.js
       - name: Test drop permissions and prize delivery

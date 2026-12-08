@@ -26,21 +26,14 @@ function buildInstructions(clientId) {
   ].join('\n');
 }
 
+import { openRpcPanel } from '../../utils/rpcPanel.js';
+
 export default {
-  data: new SlashCommandBuilder()
-    .setName('rpc')
-    .setDescription('Mostra como ativar um Rich Presence individual'),
-  name: 'rpc',
-  aliases: ['richpresence'],
-
-  async execute(interaction, client) {
-    return interaction.reply({
-      content: buildInstructions(client.user.id),
-      flags: MessageFlags.Ephemeral,
-    });
+  name:'rpc',
+  aliases:['richpresence'],
+  data:new SlashCommandBuilder().setName('rpc').setDescription('Abra seu estúdio de atividade do Discord'),
+  async execute(interaction,client){
+    return openRpcPanel(interaction,buildInstructions(client.user.id));
   },
-
-  async executePrefix(message, args, client) {
-    return message.reply(buildInstructions(client.user.id));
-  },
+  async executePrefix(message,args,client){return message.reply(buildInstructions(client.user.id));}
 };

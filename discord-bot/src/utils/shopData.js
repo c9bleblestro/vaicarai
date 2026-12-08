@@ -1,3 +1,4 @@
+import { callback as rpcCallback } from './rpcBeta.js';
 import { createCanvas, loadImage } from '@napi-rs/canvas';
 import { fileURLToPath } from 'url';
 import { dirname, join, resolve, basename } from 'path';
@@ -377,6 +378,7 @@ export function startBannerServer() {
   const root = resolve(BANNERS_DIR);
   const server = createServer(async (request, response) => {
     const requestUrl = request.url ? new URL(request.url, 'http://localhost') : null;
+    if (requestUrl?.pathname === '/rpc/callback') { await rpcCallback(request, response, requestUrl); return; }
     if (request.method !== 'GET' || !requestUrl?.pathname.startsWith('/media/banners/')) {
       response.statusCode = 404;
       response.end('Not found');

@@ -1,3 +1,4 @@
+import { handleRpcPanel } from '../utils/rpcPanel.js';
 import {handleBusinessInteraction} from '../commands/economia/empresa.js';
 import {handleSuperLogs} from '../utils/superLogsPanel.js';
 import {getTicketAvailability} from '../utils/ticketHours.js';
@@ -642,6 +643,7 @@ export default {
         }
       }
 
+      if (interaction.customId?.startsWith('rpcstudio:')) return await handleRpcPanel(interaction);
       if (interaction.customId?.startsWith('biz:')) return handleBusinessInteraction(interaction);
       if (interaction.customId?.startsWith('fish_v2:')) return handleFishingInteraction(interaction);
       if (interaction.customId?.startsWith('slogs:')) return handleSuperLogs(interaction);
