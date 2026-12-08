@@ -43,7 +43,7 @@ import { likesMap, postDataMap } from '../utils/instaState.js';
 import {getInstaVotes,toggleInstaVote,updateInstaCounts,serializeInstaPost} from '../utils/instaFeed.js';
 import { buildTicketConfigPayload, buildTellonymConfigPayload, buildWelcomeConfigPayload, buildWelcomeV2, buildTicketPanelV2, buildTellonymPanelV2, buildTellonymComposerPanelV2, buildTellonymIdentityPanelV2, DEFAULT_TICKET_TEXT, DEFAULT_TICKET_OPEN_TEXT, DEFAULT_TELLONYM_TEXT, formatDeleteTime } from '../utils/configPanels.js';
 import { buildMenuOptsPanel, buildOptionDetailPanel, buildAddOptionModal, buildEditOptionModal, parseIdList } from '../utils/ticketMenuHandlers.js';
-import { buildPartnerConfigPayload } from '../utils/partnershipPanels.js';
+import { buildPartnerConfigPayload, PARTNER_VARIABLE_GUIDE } from '../utils/partnershipPanels.js';
 import { resolveTicketOpening, ticketIds } from '../utils/ticketOpening.js';
 import { handlePartnerSelection, validPartnerChannel, normalizePartnerNumber } from '../utils/partnershipConfig.js';
 import {
@@ -547,7 +547,7 @@ const PARTNER_MODAL_FIELDS = {
   imagem:   { label: 'URL da imagem/banner',      db: 'partnerImage',     isUrl: true,  isLong: false, placeholder: 'https://... (deixe vazio para padrão)' },
   thumb:    { label: 'URL da thumbnail',          db: 'partnerThumbnail', isUrl: true,  isLong: false, placeholder: 'https://... (deixe vazio para padrão)' },
   footer:   { label: 'Rodapé do embed',           db: 'partnerFooter',    isUrl: false, isLong: false, placeholder: 'Savage Bot · Parcerias' },
-  mensagem: { label: 'Mensagem da parceria',     db: 'partnerMessage',   isUrl: false, isLong: true,  placeholder: 'Digite a mensagem (deixe vazio para não exibir)' },
+  mensagem: { label: 'Mensagem da parceria',     db: 'partnerMessage',   isUrl: false, isLong: true,  placeholder: 'Ex.: Obrigada, {promoter}! Total: {promoterPartnership}' },
   descricao:{ label: 'Descrição da parceria',    db: 'partnerDescription', isUrl: false, isLong: true, placeholder: 'Digite a descrição (deixe vazio para não exibir)' },
   min_membros: { label: 'Mínimo de membros',     db: 'partnerMinMembers', isUrl: false, isLong: false, isInteger: true, placeholder: 'Ex: 100 (vazio para desativar)' },
 };
@@ -2833,6 +2833,10 @@ export default {
           // Old configuration messages also open the new direct selectors.
           if (['canal','cargo_resp','cargo_ping','cargo_parceiro'].includes(field)) {
             return interaction.update(buildPartnerConfigPayload(await getCfg(interaction.guildId)));
+          }
+
+          if (field === 'variaveis') {
+            return interaction.reply({ content: PARTNER_VARIABLE_GUIDE, flags: MessageFlags.Ephemeral, allowedMentions: { parse: [] } });
           }
 
           const buttonDef = PARTNER_BUTTON_FIELDS[field];

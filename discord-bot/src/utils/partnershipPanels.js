@@ -15,7 +15,8 @@ import {
   MessageFlags,
 } from 'discord.js';
 
-function renderPartnerText(template, {
+// Accept the original dollar-prefixed format and plain braces.
+export function renderPartnerText(template, {
   promoterId,
   promoterUsername,
   representativeId,
@@ -26,22 +27,45 @@ function renderPartnerText(template, {
   guildName,
   defaultText = '',
 } = {}) {
-  const promoterMention = promoterId ? `<@${promoterId}>` : '';
-  const representativeMention = representativeId ? `<@${representativeId}>` : '';
-  return String(template ?? '')
-    // These control values can remain in older saved configurations.
-    .replaceAll('${null}', '')
-    .replaceAll('${default}', defaultText)
-    .replaceAll('${promoter}', promoterMention)
-    .replaceAll('${rep}', representativeMention)
-    .replaceAll('${rep.id}', representativeId ?? '')
-    .replaceAll('${rep.username}', representativeUsername ?? '')
-    .replaceAll('${promoterPartnership}', String(partnershipCount ?? 0))
-    .replaceAll('${promoter.id}', promoterId ?? '')
-    .replaceAll('${promoter.username}', promoterUsername ?? '')
-    .replaceAll('${rank}', String(rank ?? 0))
-    .replaceAll('${guild}', guildName ?? guildId ?? '');
+  const values = {
+    null: '',
+    default: defaultText,
+    promoter: promoterId ? '<@'+promoterId+'>' : '',
+    rep: representativeId ? '<@'+representativeId+'>' : '',
+    'rep.id': representativeId ?? '',
+    'rep.username': representativeUsername ?? '',
+    promoterPartnership: String(partnershipCount ?? 0),
+    'promoter.id': promoterId ?? '',
+    'promoter.username': promoterUsername ?? '',
+    rank: String(rank ?? 0),
+    guild: guildName ?? guildId ?? '',
+  };
+  // Single pass: inserted names or default text are never interpreted again.
+  // Unknown variables remain untouched.
+  return String(template ?? '').replace(/\$?\{\s*([A-Za-z][A-Za-z0-9_.]*)\s*\}/g,
+    (match, key) => Object.hasOwn(values, key) ? String(values[key] ?? '') : match);
 }
+
+export const PARTNER_VARIABLE_GUIDE = [
+  '## Variáveis da mensagem de parceria',
+  'Use os códigos abaixo no campo **Mensagem**. Ambos os formatos funcionam: {promoter} ou $'+'{promoter}.',
+  '',
+  '**Promotor**',
+  '- {promoter} — marca o promotor',
+  '- {promoter.id} — ID do promotor',
+  '- {promoter.username} — nome de usuário',
+  '- {promoterPartnership} — total de parcerias do promotor',
+  '- {rank} — posição no ranking',
+  '',
+  '**Representante e servidor**',
+  '- {rep} — marca o representante informado',
+  '- {rep.id} — ID do representante',
+  '- {rep.username} — nome de usuário do representante',
+  '- {guild} — nome do servidor parceiro',
+  '',
+  '**Exemplo:** Obrigada pela parceria, {promoter}! Total: {promoterPartnership}. Representante: {rep}.',
+  '-# Se não houver representante, suas variáveis ficam vazias. Seu texto e a aparência da publicação permanecem como você configurou.',
+].join('\n');
 
 function parsePartnerEmoji(raw) {
   if (!raw) return null;
@@ -98,6 +122,7 @@ export function partnerConfigButtons(cfg = {}) {
     ['thumb','Thumbnail','URL ou ícone do servidor parceiro','🖼️'],
     ['footer','Rodapé','Texto do rodapé','📝'],
     ['mensagem','Mensagem','Texto de agradecimento','💬'],
+    ['variaveis','Variáveis da mensagem','Consultar os códigos disponíveis','📝'],
     ['descricao','Descrição','Descrição da publicação','📄'],
     ['btn_entrar','Botão Entrar','Personalizar texto e emoji','🔗'],
     ['btn_mensagem','Botão Mensagem','Personalizar texto e emoji','💬'],
