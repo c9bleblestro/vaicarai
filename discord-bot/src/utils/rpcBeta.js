@@ -52,7 +52,7 @@ async function request(path, options = {}) {
     error.retry = Math.max(60, Math.ceil(Number(r.headers.get('retry-after')) || 60));
     throw error;
   }
-  return r.status === 204 ? null : r.json();
+  const body=await r.text(); return body ? JSON.parse(body) : null;
 }
 function tokenRequest(c, fields, path = '/oauth2/token') {
   return request(path, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ client_id: c.id, client_secret: c.secret, ...fields }) });
@@ -160,6 +160,7 @@ export async function action(c,id,sub,settings) {
     let row=await account(id);
     if (sub==='painel') return row;
     if (sub==='configurar') {
+      if(row?.enabled) throw Error('Desative a atividade antes de editar o modelo.');
       buildActivity(c,settings);
       await prisma.$executeRawUnsafe('INSERT INTO gamestancy_rpc.accounts (user_id,activity) VALUES ($1,$2::jsonb) ON CONFLICT (user_id) DO UPDATE SET activity=EXCLUDED.activity',id,JSON.stringify(settings));
       return 'Modelo salvo. Use /rpc ativar para publicar.';
