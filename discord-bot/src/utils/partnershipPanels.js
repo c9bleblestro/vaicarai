@@ -2,6 +2,10 @@ import {
   ActionRowBuilder,
   ButtonBuilder,
   ButtonStyle,
+  ChannelType,
+  ChannelSelectMenuBuilder,
+  RoleSelectMenuBuilder,
+  SeparatorBuilder,
   StringSelectMenuBuilder,
   StringSelectMenuOptionBuilder,
   ContainerBuilder,
@@ -75,78 +79,67 @@ function applyButtonContent(button, {
   return button;
 }
 
+
+export const PARTNER_ROLE_FIELDS = Object.freeze({
+  cargo_resp: 'partnerResponsibleRole',
+  cargo_ping: 'partnerPingRole',
+  cargo_parceiro: 'partnerRole',
+});
+const roleLabel = id => id ? '<@&'+id+'>' : 'Não definido';
+const channelLabel = id => id ? '<#'+id+'>' : 'Não definido';
+const validId = id => /^\d{17,20}$/.test(String(id??''));
+const row = item => new ActionRowBuilder().addComponents(item);
+const text = value => new TextDisplayBuilder().setContent(value);
+const btn = (id,label,style=ButtonStyle.Secondary) => new ButtonBuilder().setCustomId(id).setLabel(label).setStyle(style);
 export function partnerConfigButtons(cfg = {}) {
-  const enabled      = cfg.partnerEnabled     ?? false;
-  const dmActive     = cfg.partnerNotifyDm    ?? false;
-  const removeActive = cfg.partnerRemoveOnLeave ?? false;
-
   const options = [
-    {
-      value: 'toggle_enabled',
-      label: enabled ? 'Desativar sistema' : 'Ativar sistema',
-      description: enabled ? 'Desliga o registro automático de parcerias' : 'Liga o registro automático de parcerias',
-      emoji: enabled ? '🔴' : '🟢',
-    },
-    { value: 'canal', label: 'Canal de parcerias', description: 'Escolha onde os convites serão validados', emoji: '☁️' },
-    { value: 'cargo_resp', label: 'Cargo responsável', description: 'Cargo autorizado a registrar parcerias', emoji: '👑' },
-    { value: 'cargo_ping', label: 'Cargo de ping', description: 'Cargo notificado quando uma parceria é registrada', emoji: '🔔' },
-    { value: 'cargo_parceiro', label: 'Cargo de parceiro', description: 'Cargo entregue ao representante', emoji: '🤝' },
-    { value: 'toggle_dm', label: `Notificar representante no privado: ${dmActive ? 'Ativado' : 'Desativado'}`, description: 'Envia uma mensagem direta ao representante', emoji: '📨' },
-    { value: 'cor', label: 'Cor da parceria', description: 'Altere a cor visual das publicações', emoji: '🎨' },
-    { value: 'imagem', label: 'Imagem da parceria', description: 'Configure a imagem ou use a do servidor parceiro', emoji: '💣' },
-    { value: 'thumb', label: 'Thumbnail da parceria', description: 'Configure a thumbnail ou use o ícone do parceiro', emoji: '🖼️' },
-    { value: 'footer', label: 'Rodapé', description: 'Altere o rodapé da publicação', emoji: '📝' },
-    { value: 'mensagem', label: 'Mensagem', description: 'Altere o texto de agradecimento', emoji: '✏️' },
-    { value: 'descricao', label: 'Descrição', description: 'Adicione uma descrição à publicação', emoji: '📄' },
-    { value: 'btn_entrar', label: 'Botão Entrar', description: 'Texto ou emoji do botão do convite', emoji: '🔗' },
-    { value: 'btn_mensagem', label: 'Botão Mensagem', description: 'Texto ou emoji do botão da mensagem', emoji: '💬' },
-    { value: 'toggle_remove', label: `Remover ao sair: ${removeActive ? 'Ativado' : 'Desativado'}`, description: 'Remove o cargo quando o representante sai', emoji: '❌' },
-    { value: 'min_membros', label: 'Mínimo de membros', description: 'Bloqueia servidores abaixo da quantidade definida', emoji: '👥' },
-  ].map(option => new StringSelectMenuOptionBuilder()
-    .setValue(option.value)
-    .setLabel(option.label.slice(0, 100))
-    .setDescription(option.description.slice(0, 100))
-    .setEmoji(option.emoji));
-
-  const menu = new StringSelectMenuBuilder()
-    .setCustomId('pcfg_menu')
-    .setPlaceholder('Selecione uma opção para configurar...')
-    .addOptions(options);
-
-  return [new ActionRowBuilder().addComponents(menu)];
+    ['cor','Cor da publicação','Alterar a cor','🎨'],
+    ['imagem','Imagem / banner','URL ou imagem do servidor parceiro','🖼️'],
+    ['thumb','Thumbnail','URL ou ícone do servidor parceiro','🖼️'],
+    ['footer','Rodapé','Texto do rodapé','📝'],
+    ['mensagem','Mensagem','Texto de agradecimento','💬'],
+    ['descricao','Descrição','Descrição da publicação','📄'],
+    ['btn_entrar','Botão Entrar','Personalizar texto e emoji','🔗'],
+    ['btn_mensagem','Botão Mensagem','Personalizar texto e emoji','💬'],
+    ['min_membros','Mínimo de membros','Quantidade mínima ou desativar','👥'],
+  ].map(([value,label,description,emoji])=>new StringSelectMenuOptionBuilder().setValue(value).setLabel(label).setDescription(description).setEmoji(emoji));
+  return [row(new StringSelectMenuBuilder().setCustomId('pcfg_menu').setPlaceholder('Personalização e opções avançadas').addOptions(options))];
 }
-
 export function buildPartnerConfigPayload(cfg = {}) {
-  const enabled = cfg.partnerEnabled ?? false;
-
-  const info = [
-    `## 🤝 Parcerias — ${enabled ? '🟢 ATIVO' : '🔴 DESATIVADO'}`,
-    '',
-    '**Obrigatório:**',
-    `💌 **Canal:** ${cfg.partnerChannel ? `<#${cfg.partnerChannel}>` : '*(não definido)*'}`,
-    `👑 **Cargo Responsável:** ${cfg.partnerResponsibleRole ? `<@&${cfg.partnerResponsibleRole}>` : '*(não definido)*'}`,
-    '',
-    '**Opcional:**',
-    `🔔 **Cargo Ping:** ${cfg.partnerPingRole ? `<@&${cfg.partnerPingRole}>` : '*(nenhum)*'}   🤝 **Cargo Parceiro:** ${cfg.partnerRole ? `<@&${cfg.partnerRole}>` : '*(nenhum)*'}`,
-    `📩 **Notif. DM:** ${cfg.partnerNotifyDm ? 'Ativado' : 'Desativado'}   🚪 **Remover ao Sair:** ${cfg.partnerRemoveOnLeave ? 'Ativado' : 'Desativado'}`,
-    `🎨 **Cor:** \`#${cfg.partnerColor || 'A020F0'}\`   💣 **Imagem:** ${cfg.partnerImage ? '✅' : '*(padrão)*'}   🖼️ **Thumb:** ${cfg.partnerThumbnail ? '✅' : '*(padrão)*'}`,
-    `👇 **Rodapé:** ${cfg.partnerFooter ? cfg.partnerFooter.slice(0, 60) : '*(nenhum)*'}`,
-    `✏️ **Mensagem:** ${cfg.partnerMessage ? cfg.partnerMessage.slice(0, 80) : '*(nenhuma)*'}`,
-    `📄 **Descrição:** ${cfg.partnerDescription ? cfg.partnerDescription.slice(0, 80) : '*(nenhuma)*'}`,
-    `🔗 **Botão Entrar:** ${cfg.partnerJoinButtonText !== null && cfg.partnerJoinButtonText !== undefined ? (cfg.partnerJoinButtonText || '*(somente emoji)*') : 'Entrar no servidor'}${cfg.partnerJoinButtonEmoji ? ` ${cfg.partnerJoinButtonEmoji}` : ''}`,
-    `💬 **Botão Mensagem:** ${cfg.partnerMessageButtonText !== null && cfg.partnerMessageButtonText !== undefined ? (cfg.partnerMessageButtonText || '*(somente emoji)*') : 'Ver mensagem'}${cfg.partnerMessageButtonEmoji ? ` ${cfg.partnerMessageButtonEmoji}` : ''}`,
-    `👥 **Mínimo de membros:** ${cfg.partnerMinMembers ? cfg.partnerMinMembers.toLocaleString('pt-BR') : 'Desativado'}`,
-    '',
-    '👑 Eu valido os convites enviados pelo cargo responsável, notifico o cargo de ping e entrego o cargo de parceiro ao representante.',
-    '👑 Selecione novamente o canal de parcerias para trocar ou desativar o sistema.',
-    '',
-    '-# Envie o convite do servidor no canal configurado para registrar uma parceria.',
-  ].join('\n');
-
-  const container = new ContainerBuilder();
-  container.addTextDisplayComponents(new TextDisplayBuilder().setContent(info));
-
-  return { components: [container, ...partnerConfigButtons(cfg)], flags: MessageFlags.IsComponentsV2 };
+  const enabled = !!cfg.partnerEnabled;
+  const channel = new ChannelSelectMenuBuilder().setCustomId('pcfg_pick_channel').setPlaceholder('Escolher canal de parcerias').setChannelTypes(ChannelType.GuildText).setMinValues(1).setMaxValues(1);
+  if(validId(cfg.partnerChannel))channel.setDefaultChannels(cfg.partnerChannel);
+  const pickRole=(key,placeholder)=>{
+    const menu=new RoleSelectMenuBuilder().setCustomId('pcfg_pick_'+key).setPlaceholder(placeholder).setMinValues(0).setMaxValues(1);
+    const id=cfg[PARTNER_ROLE_FIELDS[key]];
+    if(validId(id))menu.setDefaultRoles(id);
+    return menu;
+  };
+  const allowed=String(cfg.antiLinkAllowedChannels??'').split(',').map(v=>v.trim()).includes(cfg.partnerChannel);
+  const c=new ContainerBuilder()
+    .addTextDisplayComponents(text('## 🤝 Configurar parcerias\n-# '+(enabled?'Sistema ativo':'Sistema desativado')+' • Alterações salvas automaticamente'))
+    .addSeparatorComponents(new SeparatorBuilder())
+    .addTextDisplayComponents(text('**Canal de parcerias** · '+channelLabel(cfg.partnerChannel)))
+    .addActionRowComponents(row(channel))
+    .addTextDisplayComponents(text('**Cargo responsável** · '+roleLabel(cfg.partnerResponsibleRole)+'\n-# Sem cargo: qualquer membro com acesso ao canal pode registrar.'))
+    .addActionRowComponents(row(pickRole('cargo_resp','Escolher cargo responsável')))
+    .addTextDisplayComponents(text('**Cargo de notificação** · '+roleLabel(cfg.partnerPingRole)))
+    .addActionRowComponents(row(pickRole('cargo_ping','Escolher cargo de ping')))
+    .addTextDisplayComponents(text('**Cargo entregue ao parceiro** · '+roleLabel(cfg.partnerRole)))
+    .addActionRowComponents(row(pickRole('cargo_parceiro','Escolher cargo de parceiro')))
+    .addSeparatorComponents(new SeparatorBuilder())
+    .addActionRowComponents(new ActionRowBuilder().addComponents(
+      btn('pcfg_toggle_enabled',enabled?'Desativar':'Ativar',enabled?ButtonStyle.Danger:ButtonStyle.Success),
+      btn('pcfg_toggle_dm',cfg.partnerNotifyDm?'DM: ligada':'DM: desligada',cfg.partnerNotifyDm?ButtonStyle.Success:ButtonStyle.Secondary),
+      btn('pcfg_toggle_remove',cfg.partnerRemoveOnLeave?'Remover ao sair: sim':'Remover ao sair: não',cfg.partnerRemoveOnLeave?ButtonStyle.Success:ButtonStyle.Secondary),
+    ));
+  if(cfg.partnerChannel&&cfg.antiLinkEnabled){
+    c.addTextDisplayComponents(text('-# Anti-link: '+(allowed?'exceção explícita ativa neste canal.':'sem exceção explícita; convites podem ser bloqueados.')));
+    c.addActionRowComponents(row(btn('pcfg_pick_links',allowed?'Remover exceção de links':'Liberar links e convites neste canal')));
+  }
+  c.addTextDisplayComponents(text('-# Para remover um cargo, desmarque a seleção e confirme.\n**Aparência e outras opções** · mínimo de membros: '+(cfg.partnerMinMembers??'desativado')));
+  c.addActionRowComponents(...partnerConfigButtons(cfg));
+  return {components:[c],flags:MessageFlags.IsComponentsV2,allowedMentions:{parse:[]}};
 }
 
 export function buildPartnershipPost({

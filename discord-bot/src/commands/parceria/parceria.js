@@ -21,6 +21,7 @@ export default {
   name: 'parceria',
 
   async execute(interaction) {
+    if (!interaction.guildId || !interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild)) return interaction.reply({content:'Você precisa da permissão Gerenciar Servidor.',ephemeral:true});
     const sub = interaction.options.getSubcommand();
     if (sub === 'config') {
       const cfg = await getOrCreate(interaction.guildId);

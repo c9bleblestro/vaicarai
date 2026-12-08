@@ -44,6 +44,7 @@ import {getInstaVotes,toggleInstaVote,updateInstaCounts,serializeInstaPost} from
 import { buildTicketConfigPayload, buildTellonymConfigPayload, buildWelcomeConfigPayload, buildWelcomeV2, buildTicketPanelV2, buildTellonymPanelV2, buildTellonymComposerPanelV2, buildTellonymIdentityPanelV2, DEFAULT_TICKET_TEXT, DEFAULT_TICKET_OPEN_TEXT, DEFAULT_TELLONYM_TEXT, formatDeleteTime } from '../utils/configPanels.js';
 import { buildMenuOptsPanel, buildOptionDetailPanel, buildAddOptionModal, buildEditOptionModal, parseIdList } from '../utils/ticketMenuHandlers.js';
 import { buildPartnerConfigPayload } from '../utils/partnershipPanels.js';
+import { handlePartnerSelection, validPartnerChannel, normalizePartnerNumber } from '../utils/partnershipConfig.js';
 import {
   canAssumeTicket,
   canCloseTicket,
@@ -629,6 +630,15 @@ export default {
             content: commandFineMessage(commandFine),
             ephemeral: true,
           });
+        }
+      }
+
+      if (interaction.customId?.startsWith('pcfg_') || interaction.customId === 'chansel_pc') {
+        if (!interaction.guildId || !interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild)) {
+          return interaction.reply({ content: 'Você precisa da permissão Gerenciar Servidor.', flags: MessageFlags.Ephemeral });
+        }
+        if (interaction.customId.startsWith('pcfg_pick_') || interaction.customId === 'chansel_pc') {
+          return await handlePartnerSelection(interaction);
         }
       }
 
@@ -2858,56 +2868,9 @@ export default {
             return interaction.update({ ...payload, content: null });
           }
 
-          if (field === 'canal') {
-            const select = new ChannelSelectMenuBuilder()
-              .setCustomId('chansel_pc')
-              .setPlaceholder('Selecione o canal de parcerias')
-              .setChannelTypes([ChannelType.GuildText]);
-            const cancelBtn = new ButtonBuilder().setCustomId('pcfg_cancelar').setLabel('Cancelar').setEmoji('↩️').setStyle(ButtonStyle.Secondary);
-            return interaction.update(buildV2SelectionPayload(
-              '💌 Selecione o canal onde as parcerias serão aceitas:',
-              select,
-              cancelBtn,
-            ));
-          }
-
-          if (field === 'cargo_resp') {
-            const cfg = await getCfg(interaction.guildId);
-            const modal = new ModalBuilder().setCustomId('pcfg_modal_cargo_resp').setTitle('👑 Cargo Responsável');
-            modal.addComponents(new ActionRowBuilder().addComponents(
-              new TextInputBuilder().setCustomId('role_id')
-                .setLabel('ID do cargo responsável pelas parcerias')
-                .setStyle(TextInputStyle.Short)
-                .setPlaceholder('123456789012345678 (deixe vazio para remover)')
-                .setValue(cfg.partnerResponsibleRole ?? '').setRequired(false).setMaxLength(20),
-            ));
-            return interaction.showModal(modal);
-          }
-
-          if (field === 'cargo_ping') {
-            const cfg = await getCfg(interaction.guildId);
-            const modal = new ModalBuilder().setCustomId('pcfg_modal_cargo_ping').setTitle('🔔 Cargo de Ping');
-            modal.addComponents(new ActionRowBuilder().addComponents(
-              new TextInputBuilder().setCustomId('role_id')
-                .setLabel('ID do cargo para pingar na parceria')
-                .setStyle(TextInputStyle.Short)
-                .setPlaceholder('123456789012345678 (deixe vazio para remover)')
-                .setValue(cfg.partnerPingRole ?? '').setRequired(false).setMaxLength(20),
-            ));
-            return interaction.showModal(modal);
-          }
-
-          if (field === 'cargo_parceiro') {
-            const cfg = await getCfg(interaction.guildId);
-            const modal = new ModalBuilder().setCustomId('pcfg_modal_cargo_parceiro').setTitle('🤝 Cargo de Parceiro');
-            modal.addComponents(new ActionRowBuilder().addComponents(
-              new TextInputBuilder().setCustomId('role_id')
-                .setLabel('ID do cargo dado ao representante')
-                .setStyle(TextInputStyle.Short)
-                .setPlaceholder('123456789012345678 (deixe vazio para remover)')
-                .setValue(cfg.partnerRole ?? '').setRequired(false).setMaxLength(20),
-            ));
-            return interaction.showModal(modal);
+          // Old configuration messages also open the new direct selectors.
+          if (['canal','cargo_resp','cargo_ping','cargo_parceiro'].includes(field)) {
+            return interaction.update(buildPartnerConfigPayload(await getCfg(interaction.guildId)));
           }
 
           const buttonDef = PARTNER_BUTTON_FIELDS[field];
@@ -2932,7 +2895,7 @@ export default {
               .setCustomId('emoji')
               .setLabel('Emoji Unicode ou personalizado (opcional)')
               .setStyle(TextInputStyle.Short)
-              .setPlaceholder('Ex: 🔗 ou <:meu_emoji:123456789012345678>')
+              .setPlaceholder('Cole um emoji do Discord, ex: 🔗')
               .setRequired(false)
               .setMaxLength(100);
             if (cfg[buttonDef.emojiDb]) emojiInput.setValue(String(cfg[buttonDef.emojiDb]));
@@ -2947,8 +2910,11 @@ export default {
           if (field === 'toggle_enabled') {
             const cfg = await getCfg(interaction.guildId);
             const next = !cfg.partnerEnabled;
-            if (next && !cfg.partnerChannel) {
-              return interaction.reply({ content: '❌ Configure o **Canal de parcerias** antes de ativar o sistema.', ephemeral: true });
+            if (next) {
+              const c = cfg.partnerChannel ? await interaction.guild.channels.fetch(cfg.partnerChannel).catch(() => null) : null;
+              if (!validPartnerChannel(c, interaction.guild)) {
+                return interaction.reply({ content: '❌ Selecione um canal de parcerias válido onde o bot possa enviar mensagens e incorporar links.', ephemeral: true });
+              }
             }
             await prisma.guildConfig.upsert({
               where:  { guildId: interaction.guildId },
@@ -4496,43 +4462,9 @@ export default {
           return interaction.editReply({ ...buildWelcomeConfigPayload(cfg), content: null });
         }
 
-        // ── CONFIG: Parcerias — cargo responsável ────────────────────────
-        if (interaction.customId === 'pcfg_modal_cargo_resp') {
-          await interaction.deferUpdate();
-          const raw = interaction.fields.getTextInputValue('role_id').trim();
-          await prisma.guildConfig.upsert({
-            where:  { guildId: interaction.guildId },
-            create: { guildId: interaction.guildId, partnerResponsibleRole: raw || null },
-            update: { partnerResponsibleRole: raw || null },
-          });
-          const cfg = await getCfg(interaction.guildId);
-          return interaction.editReply({ ...buildPartnerConfigPayload(cfg), content: null });
-        }
-
-        // ── CONFIG: Parcerias — cargo de ping ────────────────────────────
-        if (interaction.customId === 'pcfg_modal_cargo_ping') {
-          await interaction.deferUpdate();
-          const raw = interaction.fields.getTextInputValue('role_id').trim();
-          await prisma.guildConfig.upsert({
-            where:  { guildId: interaction.guildId },
-            create: { guildId: interaction.guildId, partnerPingRole: raw || null },
-            update: { partnerPingRole: raw || null },
-          });
-          const cfg = await getCfg(interaction.guildId);
-          return interaction.editReply({ ...buildPartnerConfigPayload(cfg), content: null });
-        }
-
-        // ── CONFIG: Parcerias — cargo de parceiro ────────────────────────
-        if (interaction.customId === 'pcfg_modal_cargo_parceiro') {
-          await interaction.deferUpdate();
-          const raw = interaction.fields.getTextInputValue('role_id').trim();
-          await prisma.guildConfig.upsert({
-            where:  { guildId: interaction.guildId },
-            create: { guildId: interaction.guildId, partnerRole: raw || null },
-            update: { partnerRole: raw || null },
-          });
-          const cfg = await getCfg(interaction.guildId);
-          return interaction.editReply({ ...buildPartnerConfigPayload(cfg), content: null });
+        // Legacy ID forms are retired; use the native selectors instead.
+        if (['pcfg_modal_cargo_resp','pcfg_modal_cargo_ping','pcfg_modal_cargo_parceiro'].includes(interaction.customId)) {
+          return interaction.reply({ content: 'Abra /parceria config e selecione o cargo diretamente na lista.', flags: MessageFlags.Ephemeral });
         }
 
         if (interaction.customId.startsWith('pcfg_modal_btn_')) {
@@ -4594,13 +4526,17 @@ export default {
             return interaction.editReply({ ...buildPartnerConfigPayload(cfg), content: null });
           }
 
-          await interaction.deferUpdate();
-
-          if (isEmpty) {
-            value = null;
-          } else if (field === 'cor') {
+          if (!isEmpty && def.isInteger) {
+            const parsed = normalizePartnerNumber(value);
+            if (parsed === null) return interaction.reply({ content: 'Digite um número inteiro de 0 a 2147483647, ou deixe vazio.', flags: MessageFlags.Ephemeral });
+            value = parsed || null;
+          } else if (!isEmpty && field === 'cor') {
+            if (!/^#?[0-9a-f]{6}$/i.test(value)) return interaction.reply({ content: 'Digite uma cor hexadecimal de 6 caracteres, como #FFFFFF.', flags: MessageFlags.Ephemeral });
             value = value.replace('#', '').toUpperCase();
+          } else if (isEmpty) {
+            value = null;
           }
+          await interaction.deferUpdate();
 
           await prisma.guildConfig.upsert({
             where:  { guildId: interaction.guildId },
