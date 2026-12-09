@@ -37,7 +37,7 @@ export default {
     .addSubcommand(sub => sub.setName('painel').setDescription('Envia o painel de tickets neste canal'))
     .addSubcommand(sub => sub.setName('config').setDescription('[Admin] Abre o painel de configuração do ticket'))
     .addSubcommand(sub => sub.setName('salvarconvite').setDescription('[Admin] Salva uma divulgação completa para o comando convite')
-      .addStringOption(opt => opt.setName('mensagem').setDescription('Cole o link da mensagem com texto, imagem e convite').setRequired(true).setMaxLength(200))),
+      .addStringOption(opt => opt.setName('mensagem').setDescription('Cole a divulgação completa ou o link de uma mensagem do Discord').setRequired(true).setMaxLength(2000))),
   name: 'ticket',
 
   async execute(interaction) {
@@ -61,7 +61,8 @@ export default {
     const sub = args[0]?.toLowerCase();
     if (sub === 'salvarconvite') {
       if (!message.member?.permissions.has(PermissionFlagsBits.ManageGuild)) return message.reply('Apenas a administração pode configurar o convite.');
-      let link = args[1];
+      // Preserve line breaks and spaces in pasted advertisements.
+      let link = message.content?.match(/^(?:savage|s)\s+ticket\s+salvarconvite(?:[ \t]+|\r?\n)([\s\S]*)$/i)?.[1] ?? args.slice(1).join(' ');
       if (!link && message.reference?.messageId && message.reference.channelId && message.guildId) {
         link = 'https://discord.com/channels/' + message.guildId + '/' + message.reference.channelId + '/' + message.reference.messageId;
       }

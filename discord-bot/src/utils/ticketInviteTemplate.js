@@ -63,23 +63,32 @@ export function templateMessagePayload(template){
     allowedMentions:{parse:[],repliedUser:false},
   };
 }
+// An exact Discord message link selects the original message and its attachments.
+ // Everything else is treated as the actual advertisement, not a URL to fetch.
+export async function resolveInviteSource({guild,member,input}){
+  const raw=String(input??'');
+  const ref=parseMessageLink(raw);
+  if(!raw.trim())throw new Error('A mensagem está vazia. Cole a divulgação ou o link de uma mensagem.');
+  if(!ref)return {content:raw,attachments:new Map()};
+  if(ref.guildId!==guild.id)throw new Error('Use uma mensagem deste servidor.');
+  const channel=await guild.channels.fetch(ref.channelId);
+  if(!channel?.isTextBased?.()||!channel.messages||!channel.permissionsFor(member)?.has([PermissionFlagsBits.ViewChannel,PermissionFlagsBits.ReadMessageHistory]))throw new Error('Você precisa ter acesso à mensagem que deseja salvar.');
+  return channel.messages.fetch(ref.messageId);
+}
+
 export async function configureTicketInvite({guild,member,link,userId}){
   if(!guild||!member?.permissions?.has(PermissionFlagsBits.ManageGuild))return '❌ Apenas a administração pode configurar o convite.';
-  const ref=parseMessageLink(link);
-  if(!ref||ref.guildId!==guild.id)return '❌ Cole o link de uma mensagem deste servidor. No Discord, mantenha pressionada a mensagem e escolha Copiar link da mensagem.';
   try {
-    const channel=await guild.channels.fetch(ref.channelId);
-    if(!channel?.isTextBased?.()||!channel.messages||!channel.permissionsFor(member)?.has([PermissionFlagsBits.ViewChannel,PermissionFlagsBits.ReadMessageHistory]))return '❌ Você precisa ter acesso à mensagem que deseja salvar.';
-    const message=await channel.messages.fetch(ref.messageId);
+    const message=await resolveInviteSource({guild,member,input:link});
     // Evita dependência circular no carregamento dos comandos.
     const {getVanityInvite}=await import('../commands/ticket/convite.js');
     const url=await getVanityInvite(guild);
     if(!url)return '❌ Não encontrei o convite personalizado oficial do servidor.';
     const snapshot=await snapshotInviteMessage(message,url);
     await saveInviteTemplate(guild.id,userId,snapshot);
-    return '✅ **Divulgação salva!**\nTexto, emojis, links e '+snapshot.attachments.length+' anexo(s) armazenados. Use `/convite` ou `s invite` dentro de um ticket. Para substituir a divulgação, salve outra mensagem.';
+    return '✅ **Divulgação salva!**\nTexto, emojis, links e '+snapshot.attachments.length+' anexo(s) armazenados. Use `/convite` ou `s invite` dentro de um ticket. Para substituir a divulgação, cole outro texto ou o link da mensagem. Para salvar arquivos anexados, use o link da mensagem original.';
   }catch(error){
     console.warn('[TICKET CONVITE CONFIG]',error?.message??error);
-    return '❌ Não consegui salvar a divulgação. '+(error?.message?.startsWith('A divulgação')||error?.message?.startsWith('Use ')||error?.message?.startsWith('O texto')||error?.message?.startsWith('A mensagem')||error?.message?.startsWith('Não consegui baixar')?error.message:'Verifique o link e o acesso do bot à mensagem.');
+    return '❌ Não consegui salvar a divulgação. '+(error?.message?.startsWith('A divulgação')||error?.message?.startsWith('Use ')||error?.message?.startsWith('O texto')||error?.message?.startsWith('A mensagem')||error?.message?.startsWith('Não consegui baixar')||error?.message?.startsWith('Você precisa')?error.message:'Verifique o link e o acesso do bot à mensagem.');
   }
 }

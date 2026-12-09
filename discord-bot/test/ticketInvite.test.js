@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import prisma from '../src/database/client.js';
-import { snapshotInviteMessage, templateMessagePayload, saveInviteTemplate, parseMessageLink } from '../src/utils/ticketInviteTemplate.js';
+import { snapshotInviteMessage, templateMessagePayload, saveInviteTemplate, parseMessageLink, resolveInviteSource } from '../src/utils/ticketInviteTemplate.js';
+import ticketCommand from '../src/commands/ticket/ticket.js';
 import cmd, { getVanityInvite, buildTicketInvite } from '../src/commands/ticket/convite.js';
 
 const guild = { id: 'g', name: 'Substancy', vanityURLCode: 'personalizado', features: ['VANITY_URL'] };
@@ -65,4 +66,34 @@ test('valida link de mensagem e rejeita anexos grandes antes de baixar', async (
   await assert.rejects(snapshotInviteMessage({content:'x',attachments:new Map([['x',{size:9*1024*1024}]])},'https://discord.gg/substancy'),/8 MB/);
   const snapshot=await snapshotInviteMessage({content:'texto',attachments:new Map()},'https://discord.gg/substancy');
   assert.equal(snapshot.content,'texto\n\nhttps://discord.gg/substancy');
+});
+
+test('aceita divulgação direta longa com Markdown, emojis e links sem alterar formatação',async()=>{
+ const input='  **Substancy**\n'+ '✦ amizade — social — icons\n'.repeat(12)+'[.](https://cdn.discordapp.com/attachments/1/2/banner.gif?ex=abc&is=def&hm='+ 'a'.repeat(64)+')\nhttps://discord.gg/substancy';
+ assert.ok(input.length>200);
+ const source=await resolveInviteSource({guild:{id:'g'},member:{},input});
+ const snapshot=await snapshotInviteMessage(source,'https://discord.gg/substancy');
+ assert.equal(snapshot.content,input);
+ assert.deepEqual(snapshot.attachments,[]);
+});
+test('link de mensagem preserva anexos e exige acesso e servidor corretos',async()=>{
+ const guildId='123456789012345678',channelId='123456789012345679',messageId='123456789012345680';
+ const input='https://discord.com/channels/'+guildId+'/'+channelId+'/'+messageId;
+ const source={content:'original',attachments:new Map()};
+ const channel={isTextBased:()=>true,permissionsFor:()=>({has:()=>true}),messages:{fetch:async id=>{assert.equal(id,messageId);return source;}}};
+ const guild={id:guildId,channels:{fetch:async id=>{assert.equal(id,channelId);return channel;}}};
+ assert.equal(await resolveInviteSource({guild,member:{},input}),source);
+ await assert.rejects(resolveInviteSource({guild:{...guild,id:'other'},member:{},input}),/deste servidor/);
+ channel.permissionsFor=()=>({has:()=>false});
+ await assert.rejects(resolveInviteSource({guild,member:{},input}),/acesso/);
+ await assert.rejects(resolveInviteSource({guild,member:{},input:'   '}),/vazia/);
+});
+test('respeita limite de mensagem do bot, incluindo convite oficial',async()=>{
+ const source=await resolveInviteSource({guild:{id:'g'},member:{},input:'a'.repeat(2000)});
+ await assert.rejects(snapshotInviteMessage(source,'https://discord.gg/substancy'),/2.000 caracteres/);
+});
+
+test('slash aceita até 2000 caracteres na divulgação',()=>{
+ const option=ticketCommand.data.toJSON().options.find(o=>o.name==='salvarconvite').options.find(o=>o.name==='mensagem');
+ assert.equal(option.max_length,2000);
 });
