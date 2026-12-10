@@ -1,6 +1,9 @@
+import {readFile} from 'node:fs/promises';
 import prisma from '../database/client.js';
 import {CATALOG,COLLECTIONS,rewardFor,available,dailyItems,priceFor,normalizePalette} from './vipStoreData.js';
 import {randomUUID} from 'node:crypto';
+const BUNDLED_VIP_KEYS=new Set([...CATALOG.map(i=>i.key),...COLLECTIONS.flatMap(c=>['reward_'+c.key,'cover_'+c.key])]);
+const bundledVipImages=new Map();
 let ready;
 export function ensureVipStore(db=prisma){
  if(db!==prisma)return createTables(db);
@@ -29,6 +32,11 @@ export async function readCatalog(guildId,db=prisma){
 export async function readImage(guildId,key,db=prisma){
  const custom=await db.$queryRawUnsafe('SELECT "imageData" FROM "VipStoreCatalog" WHERE "guildId"=$1 AND "key"=$2',guildId,key);
  if(custom[0]?.imageData)return custom[0].imageData;
+ if(BUNDLED_VIP_KEYS.has(key)){
+  // The original collection assets ship with the bot. No manual import or DB write.
+  if(!bundledVipImages.has(key))bundledVipImages.set(key,readFile(new URL('../../assets/vip/'+key+'.png',import.meta.url)).catch(error=>{bundledVipImages.delete(key);throw error;}));
+  return bundledVipImages.get(key);
+ }
  const art=await db.$queryRawUnsafe('SELECT "imageData" FROM "VipStoreArt" WHERE "guildId"=$1 AND "key"=$2',guildId,key);
  return art[0]?.imageData??null;
 }

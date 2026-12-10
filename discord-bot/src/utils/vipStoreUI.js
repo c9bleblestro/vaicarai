@@ -86,7 +86,7 @@ export async function buildVipPage({guildId,userId,view='home',value='',notice='
   const list=items.slice(page*20,page*20+20);
   c.addActionRowComponents(select(userId,'edit','Editar produto',list.map(i=>({label:i.name,value:i.key,description:coin(i.price)+(i.enabled?' • Ativo':' • Oculto')}))));
   if(items.length>20)c.addActionRowComponents(row(btn(userId,'admin','Anterior',String(Math.max(0,page-1))).setDisabled(page===0),btn(userId,'admin','Próxima',String(page+1)).setDisabled((page+1)*20>=items.length)));
-  add(c,'-# Crie coleções em /loja-vip colecao e envie imagens em /loja-vip banner. O editor controla preço, estoque, período e rotação. Use /loja-vip artes para importar o pacote visual.');
+  add(c,'-# Crie coleções em /loja-vip colecao e envie imagens em /loja-vip banner. O editor controla preço, estoque, período e rotação. As artes oficiais já vêm instaladas.');
  }else throw Error('Página inválida.');
  sep(c);nav(c,userId);if(admin&&view!=='admin')c.addActionRowComponents(row(btn(userId,'admin','Administração')));
  return payload(c,files);

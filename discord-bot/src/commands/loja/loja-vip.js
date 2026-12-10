@@ -1,6 +1,5 @@
 import {SlashCommandBuilder,MessageFlags,PermissionFlagsBits as P} from 'discord.js';
 import {createCanvas,loadImage} from '@napi-rs/canvas';
-import {importVipArtPack} from '../../utils/vipStoreImport.js';
 import {buildVipPage,checkVipAccess} from '../../utils/vipStoreUI.js';
 import {ensureVipStore,readCatalog,createCollection,addBanner} from '../../utils/vipStoreDb.js';
 const PRIVATE=MessageFlags.Ephemeral;
@@ -23,7 +22,6 @@ export default {
  .addSubcommand(s=>s.setName('inventario').setDescription('Ver itens VIP adquiridos'))
  .addSubcommand(s=>s.setName('config').setDescription('Administrar estoque, preço, datas e acesso'))
  .addSubcommand(s=>s.setName('colecao').setDescription('Criar coleção VIP (admin)').addStringOption(o=>o.setName('nome').setDescription('Nome da coleção').setRequired(true).setMaxLength(60)))
- .addSubcommand(s=>s.setName('artes').setDescription('Importar pacote completo de artes VIP (admin)').addAttachmentOption(o=>o.setName('pacote').setDescription('Arquivo JSON das 21 artes').setRequired(true)))
  .addSubcommand(s=>s.setName('banner').setDescription('Cadastrar banner exclusivo com anexo (admin)')
    .addStringOption(o=>o.setName('nome').setDescription('Nome do produto').setRequired(true).setMaxLength(60))
    .addIntegerOption(o=>o.setName('preco').setDescription('Preço em coins').setRequired(true).setMinValue(1).setMaxValue(1000000000))
@@ -34,11 +32,10 @@ export default {
  async execute(i){
   if(!i.guildId)return i.reply({content:'Use em um servidor.',flags:PRIVATE});
   const sub=i.options.getSubcommand(),admin=!!i.memberPermissions?.has(P.Administrator);
-  if(['config','colecao','banner','artes'].includes(sub)&&!admin)return i.reply({content:'Somente administradores.',flags:PRIVATE});
+  if(['config','colecao','banner'].includes(sub)&&!admin)return i.reply({content:'Somente administradores.',flags:PRIVATE});
   await i.deferReply({flags:PRIVATE});
   try{
    if(sub==='colecao'){const name=i.options.getString('nome',true).trim();if(!name)throw Error('Nome inválido.');await createCollection(i.guildId,name);return i.editReply('Coleção criada: **'+name.replace(/[@*]/g,'')+'**. Cadastre banners em /loja-vip banner.');}
-   if(sub==='artes'){const count=await importVipArtPack(i.guildId,i.options.getAttachment('pacote',true));return i.editReply({content:'✅ '+count+' artes VIP instaladas. Use /loja-vip abrir ou atualize seu perfil. Compras e saldos preservados.',allowedMentions:{parse:[]}});}
    if(sub==='banner'){const name=i.options.getString('nome',true).trim();if(!name)throw Error('Nome inválido.');const imageData=await uploadBanner(i.options.getAttachment('imagem',true));await addBanner(i.guildId,{name,price:i.options.getInteger('preco',true),collectionKey:i.options.getString('colecao',true),description:i.options.getString('descricao')??'Banner exclusivo.',imageData});return i.editReply(await buildVipPage({guildId:i.guildId,userId:i.user.id,view:'admin',notice:'Banner cadastrado e armazenado.',admin:true}));}
    if(sub==='abrir'&&!await checkVipAccess(i.guild,i.member,i.user.id))throw Error('Você não tem o cargo de acesso à loja VIP.');
    return i.editReply(await buildVipPage({guildId:i.guildId,userId:i.user.id,view:sub==='config'?'admin':sub==='inventario'?'inventory':'home',admin}));
