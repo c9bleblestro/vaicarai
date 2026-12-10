@@ -442,7 +442,7 @@ export async function generateProfileCard({
   marriedToName = null, bestFriendName = null, bio = null,
   cardBg1 = null, cardBg2 = null, cardPanelColor = null,
   xp = 0, reps = 0, chatLevel = null,
-  appearance = null, marriedStreak = 0, friendStreak = 0,
+  appearance = null, marriedStreak = 0, friendStreak = 0, vipVisual = null,
   // Parâmetros internos para geração de GIF animado:
   _bannerImage = null,   // Image já carregada — pula o loadUrl do banner
   _resolvedBanner = null, // Banner já resolvido — evita nova consulta/download
@@ -455,7 +455,7 @@ export async function generateProfileCard({
     return drawStudioProfile({
       username, avatarUrl, balance, bank, activeBanner, purchases, activeRing, ringBorderColor, activePet,
       guildBadgeEmojis, guildId, marriedToName, bestFriendName, bio, cardBg1, cardBg2, cardPanelColor,
-      xp, reps, chatLevel, appearance, marriedStreak, friendStreak, _bannerImage, _resolvedBanner, _returnCanvas, _returnLayers,
+      xp, reps, chatLevel, appearance, marriedStreak, friendStreak, vipVisual, _bannerImage, _resolvedBanner, _returnCanvas, _returnLayers,
     }, { loadUrl, loadEmojiImg, drawBioWithEmojis, loadProfileStatIconSheet, drawProfileStatIcon,
       computeLevel, computeEarnedBadgeKeys, BADGE_DEFS, fmtCompact, drawAvatarRing, resolveBanner,
       roundRect, isColorDark, STAT_ICON_CONFIGS });

@@ -1,4 +1,5 @@
 import {createCanvas,loadImage} from '@napi-rs/canvas';
+import {drawVipProfile} from './vipStoreArt.js';
 import {drawNewProfileEffect,drawGraphiteIcon} from './profileMotionEffects.js';
 import {ECONOMY_COSMETICS} from './economyProgress.js';
 
@@ -199,6 +200,7 @@ export async function drawStudioProfile(p,h){
   frame(484,514,292,65,19,true);drawGraphiteIcon(ctx,7,506,532,23,iconInk);write('Assinatura',525,537,225,17,panelInk);
   write(a.signature||'Seu perfil, seu estilo.',502,561,254,22,panelInk);
   decorations(ctx,a.decor,t);
+  drawVipProfile(ctx,p.vipVisual);
   if(background)return {background,foreground:canvas,bannerRect:[bx,by,bw,bh,20],textMask};
   if(textMask)canvas.profileTextMask=textMask;
   return p._returnCanvas?canvas:canvas.toBuffer('image/png');

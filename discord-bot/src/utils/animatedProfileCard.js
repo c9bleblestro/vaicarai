@@ -1,3 +1,4 @@
+import {drawVipMotion} from './vipStoreArt.js';
 /**
  * animatedProfileCard.js
  * Gera um card de perfil GIF animado quando o banner do usuário é um GIF.
@@ -203,7 +204,7 @@ export async function generateAnimatedProfileCard(params){
       bc.drawImage(layers.foreground,0,0);
     }else bc.drawImage(still,0,0);
     ctx.clearRect(0,0,W,H);ctx.drawImage(base,0,0);
-    if(hasEffect)drawProfileEffect(ctx,appearance,item.phase,base);
+    if(hasEffect){drawProfileEffect(ctx,appearance,item.phase,base);drawVipMotion(ctx,params.vipVisual?.effect,item.phase);}
     return out;
   }
   const steps=hasEffect?[40,50,70,100]:[40];

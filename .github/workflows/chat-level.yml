@@ -97,6 +97,8 @@ jobs:
           node --check src/utils/economyCards.js
       - name: Prepare isolated test database
         run: npx prisma db push --skip-generate
+      - name: Test standalone VIP store (catalog, art and atomic purchases)
+        run: node --check src/utils/vipStoreUI.js && node --check src/utils/vipStoreDb.js && node --test test/vipStore.test.js
       - name: Test invite template and long advertisements
         run: node --test test/ticketInvite.test.js
       - name: Test ticket creation and stale role handling

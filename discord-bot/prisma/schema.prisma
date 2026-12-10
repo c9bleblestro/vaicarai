@@ -998,3 +998,42 @@ model BusinessContractDay {
  day String
  @@id([guildId,userId,businessKey,day])
 }
+
+ 
+// Standalone VIP store. Production uses additive CREATE TABLE IF NOT EXISTS;
+// Prisma definitions ensure future non-destructive schema sync preserves it.
+model VipStoreSettings {
+  guildId String @id
+  roleId String?
+}
+model VipStoreCatalog {
+  guildId String
+  key String
+  data Json
+  imageData Bytes?
+  @@id([guildId,key])
+}
+model VipStoreCollections {
+  guildId String
+  key String
+  data Json
+  @@id([guildId,key])
+}
+model VipStoreOwned {
+  guildId String
+  userId String
+  itemKey String
+  kind String
+  equipped Boolean @default(false)
+  paid Int @default(0)
+  payerId String?
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  @@id([guildId,userId,itemKey])
+  @@index([guildId,itemKey],map:"VipStoreOwned_stock_idx")
+}
+model VipStoreWish {
+  guildId String
+  userId String
+  itemKey String
+  @@id([guildId,userId,itemKey])
+}

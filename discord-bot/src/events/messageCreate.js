@@ -660,7 +660,9 @@ export default {
         ? message.content.slice(1)
         : message.content.slice(prefix.length);
     const args        = commandText.trim().split(/\s+/);
-    const commandName = args.shift().toLowerCase();
+    let commandName = args.shift().toLowerCase();
+    // New VIP store is independent; retain the legacy /loja and its other prefix commands.
+    if (commandName === 'loja' && args[0]?.toLowerCase() === 'vip') { args.shift(); commandName = 'loja-vip'; }
     const cmd         = client.prefixCmds.get(commandName);
     if (!cmd?.executePrefix) return;
 

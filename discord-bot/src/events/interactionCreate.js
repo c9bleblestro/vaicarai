@@ -1,3 +1,4 @@
+import { handleVipStore } from '../utils/vipStoreUI.js';
 import {handleBusinessInteraction} from '../commands/economia/empresa.js';
 import {handleSuperLogs} from '../utils/superLogsPanel.js';
 import {getTicketAvailability} from '../utils/ticketHours.js';
@@ -641,6 +642,7 @@ export default {
         }
       }
 
+      if (interaction.customId?.startsWith('vshop:')) return await handleVipStore(interaction);
       if (interaction.customId?.startsWith('biz:')) return handleBusinessInteraction(interaction);
       if (interaction.customId?.startsWith('fish_v2:')) return handleFishingInteraction(interaction);
       if (interaction.customId?.startsWith('slogs:')) return handleSuperLogs(interaction);

@@ -7,6 +7,8 @@ import {
   AttachmentBuilder,
 } from 'discord.js';
 import prisma from '../../database/client.js';
+import { getVipVisuals } from '../../utils/vipStoreDb.js';
+import { vipBanner } from '../../utils/vipStoreArt.js';
 import { getMemberLevel } from '../../utils/chatLevel.js';
 import { generateProfileCard }         from '../../utils/profileCard.js';
 import { generateAnimatedProfileCard, generateStaticProfileGifCard } from '../../utils/animatedProfileCard.js';
@@ -100,7 +102,7 @@ export function profileRefreshRow(userId) {
   );
 }
 
-export async function buildProfilePayload({ userId, guildId, guild, target, includeCustomization = false }) {
+export async function buildProfilePayload({ userId, guildId, guild, target, includeCustomization = false, vipPreview = null }) {
   const member = await guild.members.fetch(userId).catch(() => null);
   const { eco, profile, purchases, guildBadgeEmojis, chatLevel } = await fetchProfileData(userId, guildId);
 
@@ -111,9 +113,13 @@ export async function buildProfilePayload({ userId, guildId, guild, target, incl
   }
 
   const streaks=profile?.marriedTo||profile?.bestFriendId?await listInteractionStreaks(guildId,userId).catch(()=>[]):[];
-  const appearance=normalizeAppearance({theme:profile?.profileTheme,effect:profile?.profileEffect,decor:profile?.profileDecor,signature:profile?.profileSignature});
+  // VIP cosmetics are an independent overlay; old profile fields are never overwritten.
+  const vipVisual = await getVipVisuals(guildId,userId,vipPreview).catch(error=>{if(vipPreview)throw error;console.warn('[VIP PROFILE]',error?.code??error?.name);return {};});
+  const appearance=normalizeAppearance({theme:profile?.profileTheme,effect:vipVisual.effect?.motion??profile?.profileEffect,decor:profile?.profileDecor,signature:profile?.profileSignature});
   const cardParams = {
     appearance,
+    vipVisual,
+    ...(vipVisual.banner?{_resolvedBanner:{name:vipVisual.banner.name,imageBuffer:await vipBanner(vipVisual.banner),gradient:vipVisual.banner.palette?.slice(0,2)}}:{}),
     marriedStreak: streaks.find(s=>s.partnerId===profile?.marriedTo)?.days??0,
     friendStreak: streaks.find(s=>s.partnerId===profile?.bestFriendId)?.days??0,
     username:        member?.displayName ?? target.username,
