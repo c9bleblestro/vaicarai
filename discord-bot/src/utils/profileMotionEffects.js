@@ -1,4 +1,5 @@
 import {createCanvas} from '@napi-rs/canvas';
+import {STUDIO_LAYOUT as L} from './profileLayout.js';
 const tau=Math.PI*2;
 const clamp=(x)=>Math.max(0,Math.min(1,x));
 const rgb=(c)=>[1,3,5].map(i=>parseInt(c.slice(i,i+2),16));
@@ -73,7 +74,7 @@ function butterflies(ctx,appearance,phase,theme){
   for(let j=1;j<=5;j++){const xx=x+(i%2?1:-1)*j*6;ctx.save();ctx.globalAlpha=fade*(6-j)*.045;ctx.fillStyle=theme.light;ctx.beginPath();ctx.arc(xx,y+Math.sin(j*.8+i)*3,1.6,0,tau);ctx.fill();ctx.restore();}
   butterfly(ctx,x,y,7+i%3*1.5,Math.sin(u*tau*2+i)*.35+(i%2?-.8:.8),phase*tau*8+i,theme,fade*.95);
  }
- const [cx,cy,rr]=classic?[155,163,96]:[659,124,103];
+ const [cx,cy,rr]=classic?[155,163,96]:[L.avatar[0],L.avatar[1],L.avatar[2]+16];
  for(let i=0;i<2;i++){
   const a=phase*tau+i*Math.PI;
   butterfly(ctx,cx+Math.cos(a)*rr,cy+Math.sin(a)*rr,9,a+Math.PI/2,phase*tau*8+i,theme,.92);
@@ -86,7 +87,7 @@ function crystalWave(ctx,phase,theme){
  // Sweep left-to-right through each row, then the footer. Light never touches
  // the banner, avatar or biography; no pixel displacement or data changes.
  const panels=[];
- for(let i=0;i<6;i++)panels.push([i%2?408:24,284+Math.floor(i/2)*76,368,66]);
+ for(let i=0;i<6;i++)panels.push([L.statX[i%2],L.statsY+Math.floor(i/2)*L.rowH,L.statW,66]);
  panels.push([24,514,448,65],[484,514,292,65]);
  const rgba=(hex,a)=>'rgba('+rgb(hex).join(',')+','+a+')';
  const clock=phase*9.8-.8;

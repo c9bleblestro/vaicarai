@@ -1,5 +1,6 @@
 import {createCanvas,loadImage} from '@napi-rs/canvas';
 import {normalizePalette} from './vipStoreData.js';
+import {STUDIO_LAYOUT as L} from './profileLayout.js';
 const tau=Math.PI*2;
 function gradient(ctx,x,y,w,h,colors){const g=ctx.createLinearGradient(x,y,x+w,y+h);colors.forEach((c,i)=>g.addColorStop(i/(colors.length-1),c));return g;}
 function star(ctx,x,y,r,color){ctx.fillStyle=color;ctx.beginPath();ctx.moveTo(x,y-r);ctx.quadraticCurveTo(x+r*.16,y-r*.16,x+r,y);ctx.quadraticCurveTo(x+r*.16,y+r*.16,x,y+r);ctx.quadraticCurveTo(x-r*.16,y+r*.16,x-r,y);ctx.quadraticCurveTo(x-r*.16,y-r*.16,x,y-r);ctx.fill();}
@@ -37,17 +38,19 @@ export async function vipShowcase(items){const c=createCanvas(960,340),ctx=c.get
 // The same transparent art used in the item card is rendered on the actual profile.
 export async function drawVipProfile(ctx,visual){
  if(!visual)return;
- for(const [kind,positions] of Object.entries({decor:[[12,8,44,44],[744,8,44,44],[12,548,44,44],[744,548,44,44]],pet:[[720,141,72,72]],badge:[[425,516,35,35]]})){
+ for(const [kind,positions] of Object.entries({decor:[L.decor],pet:[L.pet],badge:[L.badge]})){
   const item=visual[kind];if(!item)continue;
-  if(item.imageData){const img=await loadImage(Buffer.from(item.imageData));for(const [x,y,w,h] of positions)fitImage(ctx,img,x,y,w,h);}
+  let img=null;if(item.imageData)try{img=await loadImage(Buffer.from(item.imageData));}catch{}
+  if(img){for(const [x,y,w,h] of positions){ctx.save();ctx.beginPath();ctx.rect(x,y,w,h);ctx.clip();fitImage(ctx,img,x,y,w,h);ctx.restore();}}
   else for(const [x,y,w,h] of positions)symbol(ctx,x+w/2,y+h/2,Math.min(w,h)*.35,item);
  }
 }
 export async function prepareVipMotion(item){
- if(!item?.imageData)return null;return loadImage(Buffer.from(item.imageData));
+ if(!item?.imageData)return null;try{return await loadImage(Buffer.from(item.imageData));}catch{return null;}
 }
 export function drawVipMotion(ctx,item,phase,img){
  if(!item)return;
- if(img){const side=212+3*Math.sin(phase*tau);ctx.save();ctx.globalAlpha=.82+.15*Math.sin(phase*tau);fitImage(ctx,img,659-side/2,124-side/2,side,side);ctx.restore();return;}
- const c=normalizePalette(item.palette);ctx.save();for(let i=0;i<9;i++){const a=phase*tau+i*tau/9,x=659+Math.cos(a)*96,y=124+Math.sin(a)*96;ctx.globalAlpha=.35+.55*(.5+.5*Math.sin(a*3));star(ctx,x,y,3+i%3,c[2]);}ctx.restore();
+ const [cx,cy,r]=L.avatar;
+ if(img){const side=2*(r+19)+3*Math.sin(phase*tau);ctx.save();ctx.beginPath();ctx.arc(cx,cy,r+21,0,tau);ctx.moveTo(cx+r+3,cy);ctx.arc(cx,cy,r+3,0,tau,true);ctx.clip('evenodd');ctx.globalAlpha=.76+.20*Math.sin(phase*tau);fitImage(ctx,img,cx-side/2,cy-side/2,side,side);ctx.restore();return;}
+ const c=normalizePalette(item.palette);ctx.save();for(let i=0;i<9;i++){const a=phase*tau+i*tau/9,x=cx+Math.cos(a)*(r+12),y=cy+Math.sin(a)*(r+12);ctx.globalAlpha=.35+.55*(.5+.5*Math.sin(a*3));star(ctx,x,y,3+i%3,c[2]);}ctx.restore();
 }
