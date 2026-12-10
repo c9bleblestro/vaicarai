@@ -66,6 +66,9 @@ export async function buildVipPage({guildId,userId,view='home',value='',notice='
   title(c,'Coleções',s,notice);
   const collectionPage=Math.max(0,Math.min(Math.max(0,Math.ceil(s.collections.length/6)-1),Number(value)||0));
   const list=s.collections.slice(collectionPage*6,collectionPage*6+6);
+  const covers=await Promise.all(list.filter(col=>['fallen','heart','midnight'].includes(col.key)).map(async col=>({col,bytes:await readImage(guildId,'cover_'+col.key)})));
+  const coverItems=covers.filter(x=>x.bytes).map(({col,bytes})=>{const name='vip-collection-'+col.key+'.png';files.push(new AttachmentBuilder(Buffer.from(bytes),{name}));return new MediaGalleryItemBuilder().setURL('attachment://'+name).setDescription(col.name);});
+  if(coverItems.length)c.addMediaGalleryComponents(new MediaGalleryBuilder().addItems(...coverItems));
   for(const col of list){
    const items=s.items.filter(i=>i.collectionKey===col.key&&!i.reward),count=items.filter(i=>owned(s,i.key)).length;
    add(c,'**'+esc(col.name)+'** · '+count+'/'+items.length+'\n'+('▰'.repeat(Math.floor(8*count/Math.max(1,items.length)))+'▱'.repeat(8-Math.floor(8*count/Math.max(1,items.length))))+' '+esc(col.description));
@@ -83,7 +86,7 @@ export async function buildVipPage({guildId,userId,view='home',value='',notice='
   const list=items.slice(page*20,page*20+20);
   c.addActionRowComponents(select(userId,'edit','Editar produto',list.map(i=>({label:i.name,value:i.key,description:coin(i.price)+(i.enabled?' • Ativo':' • Oculto')}))));
   if(items.length>20)c.addActionRowComponents(row(btn(userId,'admin','Anterior',String(Math.max(0,page-1))).setDisabled(page===0),btn(userId,'admin','Próxima',String(page+1)).setDisabled((page+1)*20>=items.length)));
-  add(c,'-# Crie coleções em /loja-vip colecao e envie imagens em /loja-vip banner. O editor controla preço, estoque, período e rotação.');
+  add(c,'-# Crie coleções em /loja-vip colecao e envie imagens em /loja-vip banner. O editor controla preço, estoque, período e rotação. Use /loja-vip artes para importar o pacote visual.');
  }else throw Error('Página inválida.');
  sep(c);nav(c,userId);if(admin&&view!=='admin')c.addActionRowComponents(row(btn(userId,'admin','Administração')));
  return payload(c,files);

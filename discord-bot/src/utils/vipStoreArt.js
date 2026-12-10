@@ -23,7 +23,31 @@ export function drawVipSymbol(ctx,item,x,y,r){symbol(ctx,x,y,r,item);}
 function backdrop(ctx,w,h,item){const c=normalizePalette(item.palette);ctx.fillStyle=gradient(ctx,0,0,w,h,[c[0],c[1],c[0]]);ctx.fillRect(0,0,w,h);const g=ctx.createRadialGradient(w*.5,h*.48,0,w*.5,h*.48,w*.48);g.addColorStop(0,c[1]+'99');g.addColorStop(1,c[0]+'00');ctx.fillStyle=g;ctx.fillRect(0,0,w,h);
  ctx.save();ctx.globalAlpha=.27;ctx.strokeStyle=c[2];ctx.lineWidth=1;for(let i=0;i<12;i++){ctx.beginPath();ctx.ellipse(w*.5,h*.5,w*(.35+i*.023),h*(.22+i*.031),-.3,0,tau);ctx.stroke();}ctx.restore();for(let i=0;i<26;i++){const x=(Math.sin(i*91.27)*.5+.5)*w,y=(Math.cos(i*73.91)*.5+.5)*h;ctx.globalAlpha=.3+(i%4)*.17;star(ctx,x,y,2+i%4,c[2]);}ctx.globalAlpha=1;}
 export async function vipBanner(item){if(item.imageData)return Buffer.from(item.imageData);const c=createCanvas(960,280),ctx=c.getContext('2d');backdrop(ctx,c.width,c.height,item);symbol(ctx,480,132,115,item);for(const x of [105,855])symbol(ctx,x,140,36,item);return c.toBuffer('image/png');}
-export async function vipProductArt(item){if(item.kind==='banner')return vipBanner(item);const c=createCanvas(480,300),ctx=c.getContext('2d');backdrop(ctx,c.width,c.height,item);symbol(ctx,240,145,103,item);return c.toBuffer('image/png');}
+function fitImage(ctx,img,x,y,w,h){const scale=Math.min(w/img.width,h/img.height);const dw=img.width*scale,dh=img.height*scale;ctx.drawImage(img,x+(w-dw)/2,y+(h-dh)/2,dw,dh);}
+export async function vipProductArt(item){
+ if(item.kind==='banner')return vipBanner(item);
+ const c=createCanvas(640,400),ctx=c.getContext('2d');
+ const colors=normalizePalette(item.palette);
+ ctx.fillStyle=gradient(ctx,0,0,640,400,[colors[0],'#17181c',colors[0]]);ctx.fillRect(0,0,640,400);
+ if(item.imageData){fitImage(ctx,await loadImage(Buffer.from(item.imageData)),142,20,356,360);}
+ else symbol(ctx,320,200,120,item);
+ return c.toBuffer('image/png');
+}
 export async function vipShowcase(items){const c=createCanvas(960,340),ctx=c.getContext('2d');ctx.fillStyle='#101218';ctx.fillRect(0,0,960,340);ctx.fillStyle='#f5f4f6';ctx.font='bold 29px sans-serif';ctx.fillText('SUBSTANCY / VIP',24,42);ctx.font='14px sans-serif';ctx.fillStyle='#aeb5c0';ctx.fillText('DAILY COLLECTION',25,65);const list=items.slice(0,3);for(let i=0;i<list.length;i++){const item=list[i],x=24+i*306;const img=await loadImage(await vipProductArt(item));ctx.save();ctx.beginPath();if(typeof ctx.roundRect==='function')ctx.roundRect(x,86,294,190,13);else ctx.rect(x,86,294,190);ctx.clip();const scale=Math.max(294/img.width,190/img.height);ctx.drawImage(img,x+(294-img.width*scale)/2,86+(190-img.height*scale)/2,img.width*scale,img.height*scale);ctx.restore();ctx.font='bold 17px sans-serif';ctx.fillStyle='#ffffff';ctx.fillText(item.name.slice(0,29),x,303);ctx.font='13px sans-serif';ctx.fillStyle='#aeb5c0';ctx.fillText(item.kind.toUpperCase(),x,324);}return c.toBuffer('image/png');}
-export function drawVipProfile(ctx,visual){if(!visual)return;if(visual.decor){for(const [x,y] of [[23,23],[777,23],[23,577],[777,577]])symbol(ctx,x,y,12,visual.decor);}if(visual.pet)symbol(ctx,763,180,25,visual.pet);if(visual.badge)symbol(ctx,450,533,13,visual.badge);}
-export function drawVipMotion(ctx,item,phase){if(!item)return;const c=normalizePalette(item.palette);ctx.save();for(let i=0;i<9;i++){const a=phase*tau+i*tau/9,x=659+Math.cos(a)*96,y=124+Math.sin(a)*96;ctx.globalAlpha=.35+.55*(.5+.5*Math.sin(a*3));star(ctx,x,y,3+i%3,c[2]);}ctx.restore();}
+// The same transparent art used in the item card is rendered on the actual profile.
+export async function drawVipProfile(ctx,visual){
+ if(!visual)return;
+ for(const [kind,positions] of Object.entries({decor:[[12,8,44,44],[744,8,44,44],[12,548,44,44],[744,548,44,44]],pet:[[720,141,72,72]],badge:[[425,516,35,35]]})){
+  const item=visual[kind];if(!item)continue;
+  if(item.imageData){const img=await loadImage(Buffer.from(item.imageData));for(const [x,y,w,h] of positions)fitImage(ctx,img,x,y,w,h);}
+  else for(const [x,y,w,h] of positions)symbol(ctx,x+w/2,y+h/2,Math.min(w,h)*.35,item);
+ }
+}
+export async function prepareVipMotion(item){
+ if(!item?.imageData)return null;return loadImage(Buffer.from(item.imageData));
+}
+export function drawVipMotion(ctx,item,phase,img){
+ if(!item)return;
+ if(img){const side=212+3*Math.sin(phase*tau);ctx.save();ctx.globalAlpha=.82+.15*Math.sin(phase*tau);fitImage(ctx,img,659-side/2,124-side/2,side,side);ctx.restore();return;}
+ const c=normalizePalette(item.palette);ctx.save();for(let i=0;i<9;i++){const a=phase*tau+i*tau/9,x=659+Math.cos(a)*96,y=124+Math.sin(a)*96;ctx.globalAlpha=.35+.55*(.5+.5*Math.sin(a*3));star(ctx,x,y,3+i%3,c[2]);}ctx.restore();
+}

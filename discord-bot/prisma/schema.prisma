@@ -1037,3 +1037,10 @@ model VipStoreWish {
   itemKey String
   @@id([guildId,userId,itemKey])
 }
+
+model VipStoreArt {
+  guildId String
+  key String
+  imageData Bytes
+  @@id([guildId,key])
+}

@@ -7,6 +7,7 @@ export function ensureVipStore(db=prisma){
  return ready??=createTables(db).catch(e=>{ready=null;throw e;});
 }
 async function createTables(db){
+ await db.$executeRawUnsafe('CREATE TABLE IF NOT EXISTS "VipStoreArt" ("guildId" TEXT NOT NULL,"key" TEXT NOT NULL,"imageData" BYTEA NOT NULL,PRIMARY KEY ("guildId","key"))');
  await db.$executeRawUnsafe('CREATE TABLE IF NOT EXISTS "VipStoreSettings" ("guildId" TEXT PRIMARY KEY,"roleId" TEXT)');
  await db.$executeRawUnsafe('CREATE TABLE IF NOT EXISTS "VipStoreCatalog" ("guildId" TEXT NOT NULL,"key" TEXT NOT NULL,"data" JSONB NOT NULL,"imageData" BYTEA,PRIMARY KEY ("guildId","key"))');
  await db.$executeRawUnsafe('CREATE TABLE IF NOT EXISTS "VipStoreCollections" ("guildId" TEXT NOT NULL,"key" TEXT NOT NULL,"data" JSONB NOT NULL,PRIMARY KEY ("guildId","key"))');
@@ -26,7 +27,18 @@ export async function readCatalog(guildId,db=prisma){
  return {collections,items:[...regular,...collections.filter(c=>regular.some(i=>i.collectionKey===c.key)).map(rewardFor)]};
 }
 export async function readImage(guildId,key,db=prisma){
- const r=await db.$queryRawUnsafe('SELECT "imageData" FROM "VipStoreCatalog" WHERE "guildId"=$1 AND "key"=$2',guildId,key);return r[0]?.imageData??null;
+ const custom=await db.$queryRawUnsafe('SELECT "imageData" FROM "VipStoreCatalog" WHERE "guildId"=$1 AND "key"=$2',guildId,key);
+ if(custom[0]?.imageData)return custom[0].imageData;
+ const art=await db.$queryRawUnsafe('SELECT "imageData" FROM "VipStoreArt" WHERE "guildId"=$1 AND "key"=$2',guildId,key);
+ return art[0]?.imageData??null;
+}
+export async function installVipArtwork(guildId,assets){
+ await ensureVipStore();
+ return prisma.$transaction(async tx=>{
+  await lock(tx,guildId);
+  for(const [key,bytes] of assets)await tx.$executeRawUnsafe('INSERT INTO "VipStoreArt" ("guildId","key","imageData") VALUES ($1,$2,$3) ON CONFLICT ("guildId","key") DO UPDATE SET "imageData"=EXCLUDED."imageData"',guildId,key,bytes);
+  return assets.length;
+ },{timeout:30000});
 }
 export async function storeState(guildId,userId,date=new Date(),db=prisma){
  await ensureVipStore(db);
@@ -65,7 +77,7 @@ export async function getVipVisuals(guildId,userId,preview=null){
  if(!rows.length&&!preview)return {};
  const catalog=await readCatalog(guildId);
  const out={};for(const row of rows){const item=catalog.items.find(x=>x.key===row.itemKey);if(item)out[item.kind]=item;}if(preview)out[preview.kind]=preview;
- if(out.banner)out.banner={...out.banner,imageData:await readImage(guildId,out.banner.key)};return out;
+ await Promise.all(Object.keys(out).map(async kind=>{out[kind]={...out[kind],imageData:await readImage(guildId,out[kind].key)};}));return out;
 }
 export async function editProduct(guildId,key,changes){await ensureVipStore();return prisma.$transaction(async tx=>{await lock(tx,guildId);const {items}=await readCatalog(guildId,tx);const item=items.find(i=>i.key===key&&!i.reward);if(!item)throw Error('Item inválido.');const data={...item,...changes};await tx.$executeRawUnsafe('INSERT INTO "VipStoreCatalog" ("guildId","key","data") VALUES ($1,$2,$3::jsonb) ON CONFLICT ("guildId","key") DO UPDATE SET "data"=EXCLUDED."data"',guildId,key,JSON.stringify(data));return data;});}
 export async function createCollection(guildId,name){await ensureVipStore();if(typeof name!=='string'||!name.trim()||name.length>60)throw Error('Nome inválido.');return prisma.$transaction(async tx=>{await lock(tx,guildId);const {collections}=await readCatalog(guildId,tx);if(collections.length>=23)throw Error('Limite de 20 coleções adicionais atingido.');if(collections.some(c=>c.name.toLowerCase()===name.toLowerCase()))throw Error('Já existe uma coleção com esse nome.');const key='c_'+randomUUID().replaceAll('-','').slice(0,12);await tx.$executeRawUnsafe('INSERT INTO "VipStoreCollections" ("guildId","key","data") VALUES ($1,$2,$3::jsonb)',guildId,key,JSON.stringify({name,description:'Coleção exclusiva do servidor.',palette:normalizePalette(null),symbol:'star'}));return key;});}
