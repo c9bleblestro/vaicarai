@@ -14,7 +14,7 @@ export async function handleSoundHttp(req,res,url){
  res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Referrer-Policy','no-referrer');res.setHeader('X-Frame-Options','DENY');
  if(m==='GET'&&(p==='/sound'||p==='/sound/'||/^\/sound\/profile\/\d{17,20}\/\d{17,20}$/.test(p))){res.setHeader('Content-Type','text/html; charset=utf-8');res.setHeader('Cache-Control','no-store');res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' https://i.scdn.co https://coverartarchive.org https://*.archive.org; base-uri 'none'; frame-ancestors 'none'; form-action 'none'");res.end(await readFile(html));return true;}
  try{
- const route=p.replace(/^\/sound(?=\/1\/)/,'');const app=route.startsWith('/1/');
+ const route=p.replace(/^\/sound(?=\/1\/)/,'').replace(/\/$/,'');const app=route.startsWith('/1/');
  const token=authHeader(req,app?'Token':'Bearer');
  const remote=req.socket.remoteAddress??'unknown';
  if(!limit('ip:'+remote,300)){json(res,429,{error:'rate limit'});return true;}
@@ -24,11 +24,19 @@ export async function handleSoundHttp(req,res,url){
  if(route==='/1/validate-token'&&m==='GET'){json(res,200,r?{valid:true,user_name:r.name}:{valid:false});return true;}
  if(!r){json(res,401,{error:'Token inválido ou expirado.'});return true;}
  if(!limit('account:'+r.guildId+':'+r.userId,80)){json(res,429,{error:'rate limit'});return true;}
+ if(route==='/1/collector-status'&&m==='GET'){
+  const [total,now,last]=await Promise.all([totalListens(r),nowPlaying(r),recent(r,1)]);
+  json(res,200,{status:'ok',total,now,last:last.tracks[0]??null});return true;
+ }
+ if(route==='/1/clear-now'&&m==='POST'){
+  await prisma.$executeRawUnsafe('DELETE FROM "SoundNow" WHERE "guildId"=$1 AND "userId"=$2 AND "data"->>\'source\'=\'app\'',r.guildId,r.userId);
+  json(res,200,{status:'ok'});return true;
+ }
  if(route==='/1/submit-listens'&&m==='POST'){
   const d=await body(req,512000);if(!['single','import','playing_now'].includes(d?.listen_type)||!Array.isArray(d.payload)||!d.payload.length||d.payload.length>100||(d.listen_type==='playing_now'&&d.payload.length!==1)){json(res,400,{error:'payload inválido (até 100 reproduções por envio)'});return true;}
   const playing=d.listen_type==='playing_now',tracks=d.payload.map(x=>parseListen(x,{playing,source:d.listen_type==='import'?'import':'app'}));
   if(tracks.some(x=>!x)){json(res,400,{error:'Faixa ou horário inválido'});return true;}
-  if(playing)await setNow(r,tracks[0]);else await saveListens(r,tracks);
+  if(playing)await setNow(r,tracks[0],Date.now()+(req.headers['x-sound-collector']==='android'?45000:300000));else await saveListens(r,tracks);
   json(res,200,{status:'ok'});return true;
  }
  if(p==='/sound/api/dashboard'&&m==='GET'){

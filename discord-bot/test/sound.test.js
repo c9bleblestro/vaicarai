@@ -73,3 +73,26 @@ test('PostgreSQL: opt-in, token, deduplicação, rankings e exclusão',async()=>
 test('atividade visível é exibida sem depender de histórico ou timestamps, sem contabilizar scrobble',()=>{
  const p={activities:[{name:'Spotify',type:2,details:'Song',state:'Artist'}]};assert.equal(presenceTrack(p),null);assert.equal(visibleSpotify(p).name,'Song');assert.equal(visibleSpotify(p).playing,true);assert.equal(visibleSpotify({activities:[]}),null);
 });
+
+test('HTTP: coletor independente autentica, envia música atual, registra e limpa',async()=>{
+ if(!process.env.DATABASE_URL)return;
+ const {createServer}=await import('node:http');
+ const {link,issueToken,unlink,getLink,totalListens,nowPlaying}=await import('../src/utils/soundDb.js');
+ const {handleSoundHttp}=await import('../src/utils/soundWeb.js');
+ const guild='sound-http-'+Date.now(),user='collector-test';
+ const srv=createServer(async(req,res)=>{if(!await handleSoundHttp(req,res,new URL(req.url,'http://localhost'))){res.statusCode=404;res.end();}});
+ await new Promise(resolve=>srv.listen(0,'127.0.0.1',resolve));
+ try{
+ await link(guild,user,'Collector test');const token=await issueToken(guild,user),r=await getLink(guild,user),base='http://127.0.0.1:'+srv.address().port;
+ const call=(route,body,auth=token)=>fetch(base+route,{method:body?'POST':'GET',headers:{Authorization:'Token '+auth,'Content-Type':'application/json','X-Sound-Collector':'android'},...(body?{body:JSON.stringify(body)}:{})});
+ assert.equal((await (await call('/1/validate-token')).json()).valid,true);
+ assert.equal((await call('/1/collector-status',null,'bad')).status,401);
+ const track={track_metadata:{track_name:'A',artist_name:'B',release_name:'C'}};
+ assert.equal((await call('/1/submit-listens',{listen_type:'playing_now',payload:[track]})).status,200);
+ assert.equal((await nowPlaying(r)).name,'A');
+ assert.equal((await call('/1/submit-listens',{listen_type:'single',payload:[{...track,listened_at:Math.floor(Date.now()/1000)-90}]})).status,200);
+ assert.equal(await totalListens(r),1);
+ assert.equal((await call('/1/clear-now',{})).status,200);
+ assert.equal((await nowPlaying(r)).playing,undefined);
+ }finally{await unlink(guild,user);await new Promise(resolve=>srv.close(resolve));}
+});
