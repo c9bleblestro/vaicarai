@@ -1120,3 +1120,16 @@ model SoundSonosphere {
  @@id([guildId,userId])
  @@unique([guildId,nameKey])
 }
+
+model SoundRocksky {
+ guildId String
+ userId String
+ did String
+ handle String
+ checkedAt DateTime? @db.Timestamptz(6)
+ status String @default("pending")
+ offset Int @default(100)
+ done Boolean @default(false)
+ @@id([guildId,userId])
+ @@unique([guildId,did])
+}

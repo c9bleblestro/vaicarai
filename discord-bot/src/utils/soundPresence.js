@@ -1,3 +1,4 @@
+import {getRocksky} from './soundRocksky.js';
 import {presenceTrack,qualifyingDuration,visibleSpotify,rawPresence,rpcDiagnostic} from './soundCore.js';
 import {getLink,setNow,clearNow,saveListens,rpcAccounts} from './soundDb.js';
 import {getSonosphere} from './soundSonosphere.js';
@@ -21,7 +22,7 @@ export function observePresence(p){if(!presenceEnabled()||!p?.guild?.id||!p.user
  const t=presenceTrack(p),old=active.get(k);
  if(old&&old.track.key===t?.key)return;
  if(old){clearTimeout(old.timer);active.delete(k);await clearNow(g,u);}
- const r=await getLink(g,u);if(!r||await getSonosphere(g,u)){forgetRpc(g,u);return;}
+ const r=await getLink(g,u);if(!r||(await getSonosphere(g,u)||await getRocksky(g,u))){forgetRpc(g,u);return;}
  if(!t){const v=visibleSpotify(p);if(v)await setNow(r,v,Date.now()+45000);else await clearNow(g,u);return;}
  const observed=Date.now(),required=qualifyingDuration(t);
  if(required<15000||t.end-observed<required){await setNow(r,t,t.end);return;}
@@ -30,7 +31,7 @@ export function observePresence(p){if(!presenceEnabled()||!p?.guild?.id||!p.user
  entry.timer=setTimeout(()=>void serialize(k,async()=>{
  if(active.get(k)!==entry)return;
  const latest=presenceTrack(latestPresence(p.guild,u));
- if(latest?.key!==t.key||!authorized.has(k)||!await getLink(g,u)||await getSonosphere(g,u))return;
+ if(latest?.key!==t.key||!authorized.has(k)||!await getLink(g,u)||(await getSonosphere(g,u)||await getRocksky(g,u)))return;
  await saveListens(r,[t]);
  }),required);entry.timer.unref?.();
  });}
@@ -61,9 +62,9 @@ export async function startPresence(client){
  const t=setInterval(()=>void sweep().catch(()=>{}),30000);t.unref?.();await sweep();
  console.log('[SOUND RPC] Leitor Gateway ativo; contas autorizadas:',authorized.size);
 }
-export async function diagnoseRpc(guild,u){const enabled=presenceEnabled();if(!await getLink(guild.id,u))return {enabled,linked:false};if(await getSonosphere(guild.id,u))return {enabled,linked:true,external:true};await currentSpotify(guild,u);const k=keyOf(guild.id,u),d=rpcDiagnostic(latestPresence(guild,u));return {...d,enabled,linked:true,rawReceived:!!diagnostics.get(k),lastPacketAt:diagnostics.get(k)?.at??null,requested:lastFetch.has(k)};}
+export async function diagnoseRpc(guild,u){const enabled=presenceEnabled();if(!await getLink(guild.id,u))return {enabled,linked:false};if(await getSonosphere(guild.id,u)||await getRocksky(guild.id,u))return {enabled,linked:true,external:true};await currentSpotify(guild,u);const k=keyOf(guild.id,u),d=rpcDiagnostic(latestPresence(guild,u));return {...d,enabled,linked:true,rawReceived:!!diagnostics.get(k),lastPacketAt:diagnostics.get(k)?.at??null,requested:lastFetch.has(k)};}
 export async function currentSpotify(guild,userId){
- if(!presenceEnabled()||!guild||!userId||!await getLink(guild.id,userId)||await getSonosphere(guild.id,userId))return null;
+ if(!presenceEnabled()||!guild||!userId||!await getLink(guild.id,userId)||(await getSonosphere(guild.id,userId)||await getRocksky(guild.id,userId)))return null;
  authorizeRpc(guild.id,userId);
  let p=latestPresence(guild,userId);
  let t=visibleSpotify(p);

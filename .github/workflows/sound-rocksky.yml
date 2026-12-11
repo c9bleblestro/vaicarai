@@ -1,0 +1,35 @@
+name: Sound - Rocksky public API check
+on:
+  push:
+    branches: [main]
+    paths: ['discord-bot/src/utils/soundRocksky*.js','discord-bot/test/sound-rocksky.test.js','.github/workflows/sound-rocksky.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  provider:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: |
+          cd discord-bot
+          node --check src/utils/soundRocksky.js
+          node --check src/commands/general/sound.js
+          node --check src/utils/soundPresence.js
+          node --check src/utils/soundDb.js
+          node --test test/sound-rocksky.test.js
+      - name: Public endpoint smoke test (no credentials)
+        run: |
+          node --input-type=module <<'JS'
+          const origin='https://api.rocksky.app/xrpc/';
+          const get=async(path,params)=>{const u=new URL(origin+path);for(const [k,v] of Object.entries(params))u.searchParams.set(k,v);const r=await fetch(u,{signal:AbortSignal.timeout(15000),redirect:'error'});if(!r.ok)throw Error('HTTP '+r.status);return r.json();};
+          const feed=await get('app.rocksky.scrobble.getScrobbles',{limit:'1'});
+          const sample=feed.scrobbles?.find(x=>x.did);
+          if(!sample)throw Error('Public feed did not return a sample');
+          const history=await get('app.rocksky.actor.getActorScrobbles',{did:sample.did,limit:'5',offset:'0'});
+          if(!Array.isArray(history.scrobbles)||!history.scrobbles.some(x=>x.did===sample.did&&x.title&&x.artist))throw Error('No usable track received');
+          console.log('Public Rocksky history returned real track metadata. Spotify OAuth not tested.');
+          JS

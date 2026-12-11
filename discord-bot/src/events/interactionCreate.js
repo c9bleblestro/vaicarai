@@ -1,4 +1,4 @@
-import {handleSoundSonosphere} from '../commands/general/sound.js';
+import {handleSoundSonosphere,handleSoundPanel} from '../commands/general/sound.js';
 import { handleVipStore } from '../utils/vipStoreUI.js';
 import {handleBusinessInteraction} from '../commands/economia/empresa.js';
 import {handleSuperLogs} from '../utils/superLogsPanel.js';
@@ -662,6 +662,7 @@ export default {
         return await handleCallRankCustomization(interaction);
       }
 
+      if ((interaction.isButton() || interaction.isModalSubmit()) && interaction.customId?.startsWith('sound:panel:')) return handleSoundPanel(interaction);
       if ((interaction.isButton() || interaction.isModalSubmit()) && interaction.customId?.startsWith('sound:sono:')) return handleSoundSonosphere(interaction);
 
       // ── AUTOCOMPLETE ────────────────────────────────────────────────────────

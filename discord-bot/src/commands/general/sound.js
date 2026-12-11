@@ -1,3 +1,4 @@
+import {getRocksky,prepareRocksky,confirmRocksky,syncRocksky} from '../../utils/soundRocksky.js';
 import {SlashCommandBuilder,MessageFlags,ContainerBuilder,TextDisplayBuilder,MediaGalleryBuilder,MediaGalleryItemBuilder,AttachmentBuilder,ActionRowBuilder,ButtonBuilder,ButtonStyle,ModalBuilder,TextInputBuilder,TextInputStyle,escapeMarkdown} from 'discord.js';
 import {periods,count,similarity,rankArtist,crowns} from '../../utils/soundCore.js';
 import {getLink,link,unlink,guildRows,preference,issueToken,revoke,top,recent,nowPlaying,totalListens,personalPlays,popularity,listeningStreak,selectRpc} from '../../utils/soundDb.js';
@@ -6,11 +7,11 @@ import {soundOrigin} from '../../utils/soundWeb.js';
 import {presenceEnabled,observePresence,stopPresence,currentSpotify,authorizeRpc,diagnoseRpc} from '../../utils/soundPresence.js';
 import {storeState} from '../../utils/vipStoreDb.js';
 import {renderSound,animateSound} from '../../utils/soundArt.js';
-const defs={agora:'Música atual ou última ouvida',dominador:'Maiores ouvintes de um artista',coroas:'Suas coroas no servidor',artistas:'Ranking pessoal de artistas',faixas:'Ranking pessoal de faixas',albuns:'Ranking pessoal de álbuns',mosaico:'Mosaico de capas reais',sintonia:'Compare seu gosto musical com outro membro',recibo:'Recibo de músicas mais ouvidas',iceberg:'Artistas por popularidade no servidor',replay:'Retrospectiva musical',perfil:'Perfil musical',julgar:'IA comenta seu gosto musical',discos:'Discos conquistados por reproduções',soulmate:'Encontre afinidade musical no servidor',streak:'Sequência de dias ouvindo música',estilo:'Tema visual do Sound',notificacoes:'Avisos privados de coroas',exibir:'Exibir música favorita e perfil público',conectar:'Verificar conexão e diagnóstico do Spotify RPC',confirmar:'Autorizar registro musical e participação nos rankings do servidor',desconectar:'Excluir histórico e desativar',token:'Gerar token privado para aplicativo',revogar:'Revogar os tokens de acesso',ajuda:'Conheça o Substancy Sound'};
+const defs={agora:'Música atual ou última ouvida',dominador:'Maiores ouvintes de um artista',coroas:'Suas coroas no servidor',artistas:'Ranking pessoal de artistas',faixas:'Ranking pessoal de faixas',albuns:'Ranking pessoal de álbuns',mosaico:'Mosaico de capas reais',sintonia:'Compare seu gosto musical com outro membro',recibo:'Recibo de músicas mais ouvidas',iceberg:'Artistas por popularidade no servidor',replay:'Retrospectiva musical',perfil:'Perfil musical',julgar:'IA comenta seu gosto musical',discos:'Discos conquistados por reproduções',soulmate:'Encontre afinidade musical no servidor',streak:'Sequência de dias ouvindo música',estilo:'Tema visual do Sound',notificacoes:'Avisos privados de coroas',exibir:'Exibir música favorita e perfil público',conectar:'Abrir seu painel de conexão musical',confirmar:'Autorizar registro musical e participação nos rankings do servidor',desconectar:'Excluir histórico e desativar',token:'Gerar token privado para aplicativo',revogar:'Revogar os tokens de acesso',ajuda:'Conheça o Substancy Sound'};
 const aliases={sound:'agora',soundprofile:'perfil',soundstyle:'estilo',conectar:'conectar',dominador:'dominador',coroas:'coroas',artistas:'artistas',faixas:'faixas',albuns:'albuns',mosaico:'mosaico',sintonia:'sintonia',recibo:'recibo',iceberg:'iceberg',replay:'replay',julgar:'julgar',discos:'discos',soulmate:'soulmate',streak:'streak'};
 const periodSubs=new Set(['artistas','faixas','albuns','mosaico','recibo','iceberg','replay']);
 const memberSubs=new Set(['agora','coroas','artistas','faixas','albuns','mosaico','recibo','iceberg','replay','perfil','discos','streak','sintonia']);
-const privateSubs=new Set(['conectar','confirmar','desconectar','estilo','notificacoes','exibir','julgar','token','revogar']);
+const privateSubs=new Set(['ajuda','conectar','confirmar','desconectar','estilo','notificacoes','exibir','julgar','token','revogar']);
 const styles=['graphite','light','fallen','heart','midnight'];
 const cooldowns=new Map();
 const esc=s=>escapeMarkdown(String(s??'').slice(0,160));
@@ -37,13 +38,10 @@ async function judge(rows){
 }
 async function run(ctx,sub,opts={}){
  const g=ctx.guild.id,u=ctx.user.id,target=opts.target??ctx.user,tid=target.id,p=periods[opts.period]?opts.period:sub==='replay'?'ano':'mes',periodLabel={semana:'Últimos 7 dias',mes:'Últimos 30 dias',trimestre:'Trimestre',semestre:'Semestre',ano:'Ano',total:'Todo o histórico'}[p];
- if(sub==='ajuda')return help();
+ if(sub==='ajuda'||sub==='conectar')return soundPanel(ctx);
  if(sub==='desconectar'){if(opts.value!=='sim')throw Error('Confirme a exclusão com /sound desconectar confirmar:Sim. Isso apaga seu histórico neste servidor.');await stopPresence(g,u);await unlink(g,u);return plain('Sound desativado. Histórico e tokens deste servidor excluídos.');}
- if(sub==='conectar'){
-  const d=await diagnoseRpc(ctx.guild,u).catch(()=>({enabled:presenceEnabled(),linked:false}));
-  return {...plain('**SUBSTANCY SOUND • Spotify RPC**\nO bot lê a atividade musical que o Discord compartilha neste servidor. Nenhuma conta externa, aplicativo adicional ou chave Spotify é necessária. Ative Spotify em Configurações do Discord → Conexões → Exibir Spotify como seu status e permita o compartilhamento de atividade neste servidor.\nUse **/sound confirmar** para autorizar o registro pelo RPC. Isso substitui o vínculo Sonosphere, se existir, sem apagar seu histórico local. As reproduções registradas entram nos rankings.\n\n**Diagnóstico**\nPermissão de presença: '+(d.enabled?'habilitada':'desabilitada')+'\nVínculo: '+(d.external?'fonte externa (troque com /sound confirmar)':d.linked?'ativo':'não ativado')+'\nPresença recebida: '+(d.received?'sim ('+esc(d.status)+')':'não')+'\nEvento original do Gateway: '+(d.rawReceived?'recebido':'ainda não recebido')+'\nSpotify: '+(d.activity?esc(d.metadata.name)+' — '+esc(d.metadata.artist):'não informado pelo Discord')+'\n'+(d.activity?'Tempo da faixa: '+(d.timestamps?'disponível':'indisponível; somente exibição'):'Se estiver ouvindo, deixe o status online, alterne a música e execute /sound conectar novamente.')+'\nUse /sound desconectar para excluir os dados locais.' )};
- }
  if(sub==='confirmar'){
+  if(await getRocksky(g,u))return soundPanel(ctx,'Rocksky já vinculado. Use os botões do painel.');
   await link(g,u,ctx.member?.displayName??ctx.user.globalName??ctx.user.username);
   await stopPresence(g,u);
   await selectRpc(g,u);
@@ -56,14 +54,15 @@ async function run(ctx,sub,opts={}){
  if(sub==='token'){const origin=soundOrigin();if(!origin)throw Error('O serviço ainda não tem domínio público.');const token=await issueToken(g,u);return {...plain('**SUBSTANCY SOUND • Captura no aparelho**\nInstale o Pano Scrobbler, abra Settings → Scrobble services → Add custom ListenBrainz. Use o servidor abaixo (é nosso protocolo, não exige conta externa). Permita acesso às notificações de mídia e selecione Spotify.\nServidor: '+origin+'\nToken: '+token+'\nNão compartilhe o token. Gerar outro revoga o anterior. /sound revogar revoga todos.'),components:[new ActionRowBuilder().addComponents(new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel('Instalar no Android').setURL('https://play.google.com/store/apps/details?id=com.arn.scrobble'),new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel('Windows / Linux').setURL('https://kawaiidango.github.io/'))]};}
  if(sub==='revogar'){await revoke(g,u);return plain('Tokens do aplicativo e painel revogados. Seu histórico continua salvo.');}
  const self=await getLink(g,u),row=tid===u?self:await getLink(g,tid);
- if(!row)throw Error(tid===u?'Vincule sua conta usando /sound conectar.':'Este membro ainda não ativou o Sound.');
+ if(!row)throw Error(tid===u?'Abra seu painel com /sound conectar.':'Este membro ainda não ativou o Sound.');
  if(sub==='estilo'){const s=opts.value;if(!styles.includes(s))throw Error('Escolha um tema válido.');if(!await ownedStyle(g,u,s))throw Error('Você precisa possuir um item da coleção VIP correspondente.');await preference(g,u,'style',s);return plain('Estilo '+s+' equipado!');}
  if(['notificacoes','exibir'].includes(sub)){if(!['sim','nao'].includes(opts.value))throw Error('Selecione sim ou nao.');await preference(g,u,sub==='exibir'?'profile':'notify',opts.value==='sim');return plain('Preferência atualizada.');}
  const model={title:defs[sub]??'Sound',subtitle:row.name+' • '+periodLabel,rows:[]};
  if(sub==='agora'){
-  const sono=await syncSonosphere(row).catch(()=>null);const saved=await nowPlaying(row);const live=sono?.linked?null:saved?.playing&&saved.source==='app'?null:await currentSpotify(ctx.guild,tid).catch(()=>null);const t=sono?.live??live??(sono?.linked&&saved?.playing&&saved.source!=='sonosphere'?{...saved,playing:false}:saved);if(!t?.name)throw Error(sono?.error??'Nenhuma atividade Spotify recebida. Use /sound conectar para consultar o diagnóstico do RPC e /sound confirmar para ativar.');
+  const rock=await syncRocksky(row).catch(()=>null);
+  const sono=rock?null:await syncSonosphere(row).catch(()=>null);const saved=await nowPlaying(row);const live=rock?.linked||sono?.linked?null:saved?.playing&&saved.source==='app'?null:await currentSpotify(ctx.guild,tid).catch(()=>null);const t=rock?.linked?(await recent(row)).tracks[0]:sono?.live??live??(sono?.linked&&saved?.playing&&saved.source!=='sonosphere'?{...saved,playing:false}:saved);if(!t?.name)throw Error(rock?.error??sono?.error??'Nenhuma música recebida. Abra /sound conectar para verificar sua fonte.');
   const [plays,total]=await Promise.all([personalPlays(row,t).catch(()=>null),totalListens(row).catch(()=>null)]);
-  model.kind='now';model.title=t.playing?'Tocando agora':'Última música ouvida';model.subtitle=row.name+' • Substancy Sound';model.rows=[{name:t.name,artist:t.artist,image:t.image,extra:plays!=null?fmt(plays)+' reproduções pessoais':'Reproduções pessoais indisponíveis'}];model.footer=total!=null?'Total: '+fmt(total)+' reproduções':'Histórico Sound';model.note=sono?.error?'Sincronização indisponível: '+sono.error+' • último registro disponível.':t.source==='sonosphere'?'Recebido do Sonosphere. Música atual pode atrasar cerca de um minuto.':t.source==='app'?'Recebido do coletor no seu dispositivo.':live?'Atividade Spotify recebida do Discord. O histórico só contabiliza reproduções que atendem ao tempo mínimo observado.':'Última atividade registrada no Sound.';
+  model.kind='now';model.title=t.playing?'Tocando agora':'Última música ouvida';model.subtitle=row.name+' • Substancy Sound';model.rows=[{name:t.name,artist:t.artist,image:t.image,extra:plays!=null?fmt(plays)+' reproduções pessoais':'Reproduções pessoais indisponíveis'}];model.footer=total!=null?'Total: '+fmt(total)+' reproduções':'Histórico Sound';model.note=rock?.linked?(rock.status==='error'?'Rocksky indisponível • último registro salvo.':'Histórico Rocksky • última reprodução registrada, não atividade ao vivo.'):sono?.error?'Sincronização indisponível: '+sono.error+' • último registro disponível.':t.source==='sonosphere'?'Recebido do Sonosphere. Música atual pode atrasar cerca de um minuto.':t.source==='app'?'Recebido do coletor no seu dispositivo.':live?'Atividade Spotify recebida do Discord. O histórico só contabiliza reproduções que atendem ao tempo mínimo observado.':'Última atividade registrada no Sound.';
  }else if(['artistas','faixas','albuns','mosaico','recibo','replay','discos'].includes(sub)){
   const k=['albuns','mosaico','discos'].includes(sub)?'album':['faixas','recibo'].includes(sub)?'track':'artist';
   model.rows=await top(row,k,sub==='discos'?'total':p,sub==='mosaico'?9:15);
@@ -103,8 +102,51 @@ for(const [key,desc] of Object.entries(defs))data.addSubcommand(s=>{s.setName(ke
  return s;});
 function throttle(g,u){const k=g+':'+u,n=Date.now();if((cooldowns.get(k)??0)>n)throw Error('Aguarde alguns segundos entre consultas.');if(cooldowns.size>=3000)cooldowns.delete(cooldowns.keys().next().value);cooldowns.set(k,n+2500);}
 function error(e){return plain(e?.code?'Não consegui consultar o banco de dados agora.':String(e?.message??'Não consegui concluir.').slice(0,240));}
+
+function soundButton(u,op,label,style=ButtonStyle.Secondary){return new ButtonBuilder().setCustomId('sound:panel:'+op+':'+u).setLabel(label).setStyle(style);}
+async function soundPanel(ctx,notice=''){
+ const g=ctx.guild.id,u=ctx.user.id,r=await getLink(g,u),rock=r?await getRocksky(g,u):null,sono=r&&!rock?await getSonosphere(g,u):null;
+ const [n,last,artists]=r?await Promise.all([totalListens(r),recent(r,1),top(r,'artist','total',1)]):[0,{tracks:[]},[]];
+ const t=last.tracks[0],status=rock?({ok:'Histórico recebido',error:'Fonte indisponível',empty:'Sem reproduções',pending:'Aguardando sincronização'}[rock.status]??'Pendente'):r?(n?'Histórico local disponível':'Nenhuma reprodução confirmada'):'Conta não vinculada';
+ const box=new ContainerBuilder().setAccentColor(0x1DB954);
+ box.addTextDisplayComponents(new TextDisplayBuilder().setContent('## SUBSTANCY / SOUND\n-# Sua identidade musical\n\n**'+status+'**\n'+(rock?'Rocksky · @'+esc(rock.handle):sono?'Fonte anterior · Sonosphere':r?'Fonte local / Discord':'Conecte uma fonte musical para começar.')+(notice?'\n\n'+esc(notice):'')));
+ box.addTextDisplayComponents(new TextDisplayBuilder().setContent('**'+fmt(n)+'** reproduções registradas  ·  **'+(artists[0]?esc(artists[0].name):'—')+'** artista favorito\n\n**Última música**\n'+(t?esc(t.name)+' — '+esc(t.artist):'Nenhuma reprodução recebida.')));
+ box.addActionRowComponents(new ActionRowBuilder().addComponents(soundButton(u,'rock','Conectar Rocksky',ButtonStyle.Success),soundButton(u,'refresh','Atualizar'),soundButton(u,'agora','Última música')));
+ box.addActionRowComponents(new ActionRowBuilder().addComponents(soundButton(u,'artistas','Estatísticas'),soundButton(u,'coroas','Coroas'),soundButton(u,'perfil','Perfil')));
+ box.addActionRowComponents(new ActionRowBuilder().addComponents(soundButton(u,'settings','Configurações'),soundButton(u,'rpc','Diagnóstico RPC')));
+ box.addTextDisplayComponents(new TextDisplayBuilder().setContent('-# O Rocksky exige uma conta Bluesky. O histórico do Rocksky é público na rede AT Protocol. A vinculação só é aceita quando a fonte retorna músicas e a propriedade da conta é confirmada.'));
+ return {flags:MessageFlags.IsComponentsV2,components:[box],allowedMentions:safe};
+}
+export async function handleSoundPanel(i){
+ if(!i.guildId||!i.customId.endsWith(':'+i.user.id))return i.reply({...plain('Este painel pertence a outro membro.'),flags:MessageFlags.Ephemeral});
+ const op=i.customId.split(':')[2],g=i.guildId,u=i.user.id;
+ if(i.isButton()&&op==='rock'){
+ const box=new ContainerBuilder().setAccentColor(0x1DB954).addTextDisplayComponents(new TextDisplayBuilder().setContent('## Conectar sua música\n1. Entre no Rocksky com sua conta Bluesky.\n2. No Rocksky, conecte seu Spotify e confira se existe uma música no histórico.\n3. Clique em Verificar perfil e informe seu @ do Bluesky.\n\n-# Sem aplicativo instalado ou token copiado. O Rocksky publica seu histórico musical na rede AT Protocol. A integração está em validação.'));
+ box.addActionRowComponents(new ActionRowBuilder().addComponents(new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel('Abrir Rocksky').setURL('https://rocksky.app/'),soundButton(u,'handle','Verificar perfil',ButtonStyle.Primary)));
+ return i.reply({flags:MessageFlags.IsComponentsV2|MessageFlags.Ephemeral,components:[box],allowedMentions:safe});
+ }
+ if(i.isButton()&&op==='handle'){const m=new ModalBuilder().setCustomId('sound:panel:prepare:'+u).setTitle('Verificar perfil Rocksky');m.addComponents(new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('handle').setLabel('Seu @ no Bluesky').setPlaceholder('nome.bsky.social').setStyle(TextInputStyle.Short).setRequired(true).setMaxLength(253)));return i.showModal(m);}
+ await i.deferReply({flags:MessageFlags.Ephemeral});
+ try{
+ if(op==='prepare'&&i.isModalSubmit()){
+ const v=await prepareRocksky(g,u,i.fields.getTextInputValue('handle'));
+ return i.editReply({...plain('**Música encontrada:** '+esc(v.track.name)+' — '+esc(v.track.artist)+'\n\nPara provar que o perfil é seu, adicione temporariamente o código abaixo na bio do seu Bluesky (sem remover o restante da bio):\n**'+v.code+'**\nDepois clique em Confirmar. Você pode remover o código imediatamente após a verificação. Válido por 15 minutos.'),components:[new ActionRowBuilder().addComponents(new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel('Abrir Bluesky').setURL('https://bsky.app/'),soundButton(u,'verify','Confirmar',ButtonStyle.Success))]});
+ }
+ if(op==='verify'){const v=await confirmRocksky(g,u,i.member?.displayName??i.user.globalName??i.user.username);await stopPresence(g,u);return i.editReply(await soundPanel(i,'Conta verificada. Recebido: '+v.track.name+' — '+v.track.artist+'. Pode remover o código da bio.'));}
+ if(op==='refresh'){const r=await getLink(g,u);if(r)await syncRocksky(r,{force:true});return i.editReply(await soundPanel(i));}
+ if(op==='rpc'){const d=await diagnoseRpc(i.guild,u).catch(()=>({}));return i.editReply(plain('**Spotify RPC • diagnóstico**\nPermissão: '+(d.enabled?'habilitada':'indisponível')+'\nPresença recebida: '+(d.received?'sim':'não')+'\nSpotify: '+(d.activity?esc(d.metadata.name)+' — '+esc(d.metadata.artist):'nenhuma música informada pelo Discord')+'\nO RPC não é uma conexão direta ao Spotify.'));}
+ if(op==='settings'){const r=await getLink(g,u);if(!r)return i.editReply(plain('Conecte uma fonte pelo painel primeiro.'));const origin=soundOrigin();const components=[];if(origin){const token=await issueToken(g,u,'web');components.push(new ActionRowBuilder().addComponents(new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel('Abrir meu painel web').setURL(origin+'/sound#'+token)));}components.push(new ActionRowBuilder().addComponents(soundButton(u,'privacy',r.profile?'Ocultar perfil':'Exibir perfil'),soundButton(u,'notify',r.notify?'Desativar avisos':'Ativar avisos'),soundButton(u,'remove','Desconectar',ButtonStyle.Danger)));return i.editReply({...plain('**Configurações**\nPerfil público: '+(r.profile?'sim':'não')+'\nAvisos de coroas: '+(r.notify?'sim':'não')+'\nPersonalizações VIP: /sound estilo.\nO painel web privado permite visualizar os dados e importar histórico.'),components});}
+ if(op==='privacy'||op==='notify'){const r=await getLink(g,u);if(!r)throw Error('Conta não conectada.');const field=op==='privacy'?'profile':'notify';await preference(g,u,field,!r[field]);return i.editReply(await soundPanel(i,'Preferência atualizada.'));}
+ if(op==='remove')return i.editReply({...plain('**Excluir dados do Sound?**\nIsso remove seu vínculo e histórico local neste servidor. Os dados no Rocksky não são excluídos.'),components:[new ActionRowBuilder().addComponents(soundButton(u,'delete','Sim, excluir',ButtonStyle.Danger),soundButton(u,'refresh','Cancelar'))]});
+ if(op==='delete'){await stopPresence(g,u);await unlink(g,u);return i.editReply(await soundPanel(i,'Dados locais excluídos.'));}
+ if(['agora','artistas','coroas','perfil'].includes(op)){return i.editReply(await run(i,op));}
+ return i.editReply(plain('Abra /sound conectar novamente.'));
+ }catch(e){return i.editReply(error(e));}
+}
+
 export async function handleSoundSonosphere(i){
  if(!i.guildId||!i.customId.endsWith(':'+i.user.id))return i.reply({...plain('Este painel pertence a outro membro.'),flags:MessageFlags.Ephemeral});
+ if(await getRocksky(i.guildId,i.user.id))return i.reply({...plain('Você já tem uma conta Rocksky vinculada. Use /sound conectar.'),flags:MessageFlags.Ephemeral});
  if(i.isButton()){
  const modal=new ModalBuilder().setCustomId('sound:sono:verify:'+i.user.id).setTitle('Vincular Sonosphere');
  modal.addComponents(new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('token').setLabel('Token Sonosphere (não é armazenado)').setStyle(TextInputStyle.Short).setRequired(true).setMinLength(8).setMaxLength(256)));

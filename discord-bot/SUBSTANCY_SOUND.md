@@ -12,3 +12,6 @@ Use /sound conectar. Connect Spotify on Sonosphere first, verify your public lis
 
 ## Spotify RPC (preferred)
 /sound conectar shows diagnostic output for the consenting user's presence, including raw Gateway receipt, metadata and timestamps. /sound confirmar selects Discord RPC, stops the experimental Sonosphere linkage and retains historical scrobbles. No extra app or OAuth is necessary. Uses official bot Gateway events PRESENCE_UPDATE, GUILD_MEMBERS_CHUNK and GUILD_CREATE, plus existing member presence. Only opted-in accounts are processed. Discord may omit Spotify activity for privacy or other reasons; no direct Spotify API or full offline history is claimed.
+
+## Sound 2.0 panel
+/sound conectar opens the central interactive panel. Rocksky is a pilot: requires a Bluesky identity, publicly visible scrobbles and proof of ownership via a temporary profile bio code. No passwords or external API keys stored. Linking is refused when no valid public history is returned. A dedicated workflow tests the documented XRPC public API; Spotify OAuth requires a real consenting user. Only recorded tracks are shown, never assumed live. Previous history is preserved. /sound desconectar deletes local records; external records must be managed at the source.

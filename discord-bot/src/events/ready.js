@@ -1,3 +1,4 @@
+import {startRocksky} from '../utils/soundRocksky.js';
 import { ActivityType, ChannelType, PermissionFlagsBits } from 'discord.js';
 import { registerSlashCommands } from '../utils/loader.js';
 import { initEmojis } from '../utils/emojiManager.js';
@@ -135,6 +136,7 @@ export default {
     startCallRankScheduler(client);
     startCommunityRadioScheduler(client);
     startSoundScheduler(client);
+    startRocksky(client);
     startSonosphere(client);
     void startPresence(client).catch(e=>console.warn('[SOUND RPC]',e?.code??e?.name));
     syncOpenTicketMediaPermissions(client).catch(error => {
