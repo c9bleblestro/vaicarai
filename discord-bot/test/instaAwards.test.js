@@ -30,6 +30,6 @@ test('Award role must be assignable, dedicated and non-administrative',()=>{
 test('Simulation renders actual award without sending messages or assigning roles',async()=>{
  const payload=await buildInstaAwardPayload({id:'123456789012345678',username:'teste'},{votes:42,wins:3,simulation:true});
  const embed=payload.embeds[0].toJSON();
- assert.match(embed.title,/SIMULAÇÃO/);assert.match(embed.description,/42 curtidas/);assert.match(embed.description,/Verificado conquistado/);
+ assert.match(embed.title,/SIMULAÇÃO/);assert.equal(embed.footer.text,'Simulação • nenhuma recompensa real');assert.match(embed.description,/42 curtidas/);assert.match(embed.description,/Verificado conquistado/);
  assert.equal(payload.files.length,1);assert.equal(payload.allowedMentions.parse.length,0);
 });

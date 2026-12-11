@@ -126,7 +126,7 @@ async function syncRole(guild,state,active){
  if(state.roleId!==targetId||state.roleOwner!==owner)await exec('UPDATE "InstaAwardState" SET "roleId"=$1,"roleOwner"=$2 WHERE "guildId"=$3',targetId,owner,guild.id);
 }
 export async function buildInstaAwardPayload(user,{votes,wins,link,simulation=false,footer='Instagram • Substancy'}){
- const embed=new EmbedBuilder().setColor(0xd4b77d).setTitle(simulation?'Destaque da semana • SIMULAÇÃO':'Destaque da semana').setDescription('<@'+user.id+'> conquistou o destaque com **'+votes+' curtidas!**\n'+(link?'[Ver publicação vencedora]('+link+')\n':'')+'\n'+(wins>=3?getEmoji('insta_verified')+' **Verificado conquistado**':'**'+wins+'/3** conquistas para o verificado')).setFooter({text:simulation?'Simulação privada • nenhuma recompensa real':footer});
+ const embed=new EmbedBuilder().setColor(0xd4b77d).setTitle(simulation?'Destaque da semana • SIMULAÇÃO':'Destaque da semana').setDescription('<@'+user.id+'> conquistou o destaque com **'+votes+' curtidas!**\n'+(link?'[Ver publicação vencedora]('+link+')\n':'')+'\n'+(wins>=3?getEmoji('insta_verified')+' **Verificado conquistado**':'**'+wins+'/3** conquistas para o verificado')).setFooter({text:simulation?'Simulação • nenhuma recompensa real':footer});
  const payload={embeds:[embed],allowedMentions:{parse:[]}};
  try{const png=await renderInstaAward(user,votes,wins);embed.setImage('attachment://destaque.png');payload.files=[new AttachmentBuilder(png,{name:'destaque.png'})];}catch(e){console.warn('[INSTA AWARD ART]',e.message);}
  return payload;
