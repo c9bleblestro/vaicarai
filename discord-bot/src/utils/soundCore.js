@@ -34,7 +34,7 @@ export function parseImport(x){
  return parseListen({listened_at:time,track_metadata:{track_name:name,artist_name:artist,release_name:album}},{source:'import'});
 }
 export function presenceTrack(p,now=Date.now()){
- const a=p?.activities?.find(v=>v.name==='Spotify'&&v.type===2);if(!a)return null;
+ const a=p?.activities?.find(v=>String(v.name).toLowerCase()==='spotify'&&Number(v.type)===2);if(!a)return null;
  const start=Number(a.timestamps?.start),end=Number(a.timestamps?.end);
  if(!a.details||!a.state||!Number.isFinite(start)||!Number.isFinite(end)||end<=start||end<now-5000||start>now+5000||end-start>24*3600000)return null;
  const name=clean(a.details),artist=clean(a.state),album=clean(a.assets?.largeText),image=spotifyCover(String(a.assets?.largeImage??'').replace(/^spotify:/,''));
@@ -43,3 +43,12 @@ export function presenceTrack(p,now=Date.now()){
 }
 export function qualifyingDuration(track){return Math.min(240000,(track.end-track.start)/2);}
 export function periodDays(p){return {semana:7,mes:30,trimestre:90,semestre:180,ano:365}[p]??null;}
+
+// Display-only fallback when Discord supplies metadata but no usable timestamps.
+export function visibleSpotify(p,now=Date.now()){
+ const track=presenceTrack(p,now);if(track)return {...track,playing:true};
+ const a=p?.activities?.find(v=>String(v.name).toLowerCase()==='spotify'&&Number(v.type)===2);
+ if(!a)return null;const name=clean(a.details),artist=clean(a.state);if(!name||!artist)return null;
+ if(a.timestamps?.end&&Number(a.timestamps.end)<now-5000)return null;
+ return {name,artist,album:clean(a.assets?.largeText),image:spotifyCover(String(a.assets?.largeImage??'').replace(/^spotify:/,'')),playing:true,source:'discord'};
+}

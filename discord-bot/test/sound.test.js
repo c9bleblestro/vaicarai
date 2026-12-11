@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {similarity,rankArtist,crowns,streak,releaseCover,parseListen,parseImport,presenceTrack,qualifyingDuration,spotifyCover} from '../src/utils/soundCore.js';
+import {similarity,rankArtist,crowns,streak,releaseCover,parseListen,parseImport,presenceTrack,qualifyingDuration,spotifyCover,visibleSpotify} from '../src/utils/soundCore.js';
 import {renderSound,animateSound} from '../src/utils/soundArt.js';
 import command from '../src/commands/general/sound.js';
 const artist=(name,plays)=>({name,plays});
@@ -68,4 +68,8 @@ test('PostgreSQL: opt-in, token, deduplicação, rankings e exclusão',async()=>
  await revoke(guild,user);assert.equal(await authenticate(token),null);
  }finally{await unlink(guild,user);}
  assert.equal(await getLink(guild,user),null);
+});
+
+test('atividade visível é exibida sem depender de histórico ou timestamps, sem contabilizar scrobble',()=>{
+ const p={activities:[{name:'Spotify',type:2,details:'Song',state:'Artist'}]};assert.equal(presenceTrack(p),null);assert.equal(visibleSpotify(p).name,'Song');assert.equal(visibleSpotify(p).playing,true);assert.equal(visibleSpotify({activities:[]}),null);
 });

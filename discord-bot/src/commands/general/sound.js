@@ -2,7 +2,7 @@ import {SlashCommandBuilder,MessageFlags,ContainerBuilder,TextDisplayBuilder,Med
 import {periods,count,similarity,rankArtist,crowns} from '../../utils/soundCore.js';
 import {getLink,link,unlink,guildRows,preference,issueToken,revoke,top,recent,nowPlaying,totalListens,personalPlays,popularity,listeningStreak} from '../../utils/soundDb.js';
 import {soundOrigin} from '../../utils/soundWeb.js';
-import {presenceEnabled,observePresence,stopPresence} from '../../utils/soundPresence.js';
+import {presenceEnabled,observePresence,stopPresence,currentSpotify} from '../../utils/soundPresence.js';
 import {storeState} from '../../utils/vipStoreDb.js';
 import {renderSound,animateSound} from '../../utils/soundArt.js';
 const defs={agora:'Música atual ou última ouvida',dominador:'Maiores ouvintes de um artista',coroas:'Suas coroas no servidor',artistas:'Ranking pessoal de artistas',faixas:'Ranking pessoal de faixas',albuns:'Ranking pessoal de álbuns',mosaico:'Mosaico de capas reais',sintonia:'Compare seu gosto musical com outro membro',recibo:'Recibo de músicas mais ouvidas',iceberg:'Artistas por popularidade no servidor',replay:'Retrospectiva musical',perfil:'Perfil musical',julgar:'IA comenta seu gosto musical',discos:'Discos conquistados por reproduções',soulmate:'Encontre afinidade musical no servidor',streak:'Sequência de dias ouvindo música',estilo:'Tema visual do Sound',notificacoes:'Avisos privados de coroas',exibir:'Exibir música favorita e perfil público',conectar:'Abrir guia de conexão gratuita',confirmar:'Autorizar registro musical e participação nos rankings do servidor',desconectar:'Excluir histórico e desativar',token:'Gerar token privado para aplicativo',revogar:'Revogar os tokens de acesso',ajuda:'Conheça o Substancy Sound'};
@@ -43,7 +43,7 @@ async function run(ctx,sub,opts={}){
  }
  if(sub==='confirmar'){
   await link(g,u,ctx.member?.displayName??ctx.user.globalName??ctx.user.username);
-  if(presenceEnabled())void observePresence(ctx.guild.presences.cache.get(u));
+  if(presenceEnabled())void currentSpotify(ctx.guild,u).catch(()=>{});
   const origin=soundOrigin();if(!origin)return plain('Sound ativado! O painel web ainda não tem domínio configurado. Use /sound token ou /sound agora.');
   const token=await issueToken(g,u,'web');return {...plain('Sound ativado! Abra seu painel privado por até 30 minutos. Não compartilhe o link. Para conectar um aplicativo use /sound token.'),components:[new ActionRowBuilder().addComponents(new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel('Abrir meu painel Sound').setURL(origin+'/sound#'+token))]};
  }
@@ -55,9 +55,9 @@ async function run(ctx,sub,opts={}){
  if(['notificacoes','exibir'].includes(sub)){if(!['sim','nao'].includes(opts.value))throw Error('Selecione sim ou nao.');await preference(g,u,sub==='exibir'?'profile':'notify',opts.value==='sim');return plain('Preferência atualizada.');}
  const model={title:defs[sub]??'Sound',subtitle:row.name+' • '+periodLabel,rows:[]};
  if(sub==='agora'){
-  const t=await nowPlaying(row);if(!t?.name)throw Error('Ainda não há músicas registradas. Conecte o Spotify ao Discord ou configure um aplicativo com /sound token.');
+  const live=await currentSpotify(ctx.guild,tid).catch(()=>null);const t=live??await nowPlaying(row);if(!t?.name)throw Error(presenceEnabled()?'O Discord ainda não enviou uma atividade Spotify visível para o Sound. Confira se a atividade está compartilhada neste servidor, troque de música e tente novamente.':'O registro automático por presença está desativado; use /sound token.');
   const [plays,total]=await Promise.all([personalPlays(row,t).catch(()=>null),totalListens(row).catch(()=>null)]);
-  model.kind='now';model.title=t.playing?'Tocando agora':'Última música ouvida';model.subtitle=row.name+' • Substancy Sound';model.rows=[{name:t.name,artist:t.artist,image:t.image,extra:plays!=null?fmt(plays)+' reproduções pessoais':'Reproduções pessoais indisponíveis'}];model.footer=total!=null?'Total: '+fmt(total)+' reproduções':'Histórico Sound';model.note='Visualizador decorativo. A sincronização pode atrasar e a música atual depende do serviço de origem.';
+  model.kind='now';model.title=t.playing?'Tocando agora':'Última música ouvida';model.subtitle=row.name+' • Substancy Sound';model.rows=[{name:t.name,artist:t.artist,image:t.image,extra:plays!=null?fmt(plays)+' reproduções pessoais':'Reproduções pessoais indisponíveis'}];model.footer=total!=null?'Total: '+fmt(total)+' reproduções':'Histórico Sound';model.note=live?'Atividade Spotify recebida do Discord. O histórico só contabiliza reproduções que atendem ao tempo mínimo observado.':'Visualizador decorativo. A sincronização pode atrasar e a música atual depende do serviço de origem.';
  }else if(['artistas','faixas','albuns','mosaico','recibo','replay','discos'].includes(sub)){
   const k=['albuns','mosaico','discos'].includes(sub)?'album':['faixas','recibo'].includes(sub)?'track':'artist';
   model.rows=await top(row,k,sub==='discos'?'total':p,sub==='mosaico'?9:15);
