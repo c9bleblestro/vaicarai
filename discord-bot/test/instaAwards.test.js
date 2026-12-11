@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {loadImage} from '@napi-rs/canvas';
-import {instaWeekStart,pickInstaWinner,parseAwardPost} from '../src/utils/instaAwards.js';
+import {instaWeekStart,pickInstaWinner,parseAwardPost,validateInstaAwardRole} from '../src/utils/instaAwards.js';
 import {makeInstaVerifiedEmoji} from '../src/utils/instaAwardArt.js';
 import {buildInstaPost} from '../src/utils/instaFeed.js';
 test('São Paulo weekly boundary and chronological tiebreak',()=>{
@@ -16,4 +16,13 @@ test('verified badge leaves the existing feed layout and vote controls intact',a
  assert.notEqual(a.components[0].content,b.components[0].content);assert.deepEqual(a.components.slice(1),b.components.slice(1));
  assert.deepEqual(parseAwardPost({author:{id:'bot'},components:[b],id:'msg',createdTimestamp:12},'bot'),{postId:'123_456',authorId:opts.authorId,messageId:'msg',createdAt:12});
  const img=await loadImage(makeInstaVerifiedEmoji());assert.equal(img.width,128);assert.equal(img.height,128);
+});
+
+test('Award role must be assignable, dedicated and non-administrative',()=>{
+ const guild={id:'guild'},role={id:'role',guild,editable:true,managed:false,permissions:{any:()=>false}};
+ assert.equal(validateInstaAwardRole(guild,role),role);
+ assert.throws(()=>validateInstaAwardRole(guild,{...role,id:'guild'}));
+ assert.throws(()=>validateInstaAwardRole(guild,{...role,editable:false}));
+ assert.throws(()=>validateInstaAwardRole(guild,{...role,managed:true}));
+ assert.throws(()=>validateInstaAwardRole(guild,{...role,permissions:{any:()=>true}}));
 });

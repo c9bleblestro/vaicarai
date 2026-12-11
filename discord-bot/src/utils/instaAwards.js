@@ -2,7 +2,7 @@ import {AttachmentBuilder,EmbedBuilder,PermissionsBitField} from 'discord.js';
 import prisma from '../database/client.js';
 import {getEmoji} from './emojiManager.js';
 import {renderInstaAward} from './instaAwardArt.js';
-const WEEK=7*86400000,OFFSET=3*3600000,ROLE_NAME='「 Destaque 」';
+const WEEK=7*86400000,OFFSET=3*3600000;
 export function instaWeekStart(now=Date.now()){
  const local=new Date(Number(now)-OFFSET);
  local.setUTCHours(0,0,0,0);local.setUTCDate(local.getUTCDate()-(local.getUTCDay()+6)%7);
@@ -17,6 +17,7 @@ let schema;
 export function ensureInstaAwardsSchema(){
  if(!schema)schema=(async()=>{
  await exec('CREATE TABLE IF NOT EXISTS "InstaAwardState" ("guildId" TEXT PRIMARY KEY, "nextClose" BIGINT NOT NULL, "roleId" TEXT, "roleOwner" TEXT)');
+ await exec('ALTER TABLE "InstaAwardState" ADD COLUMN IF NOT EXISTS "selectedRoleId" TEXT');
  await exec('CREATE TABLE IF NOT EXISTS "InstaWeeklyAward" ("guildId" TEXT NOT NULL, "weekEnd" BIGINT NOT NULL, "userId" TEXT, "postId" TEXT, "messageId" TEXT, "channelId" TEXT NOT NULL, "votes" INTEGER NOT NULL DEFAULT 0, "announcementId" TEXT, PRIMARY KEY ("guildId","weekEnd"))');
  await exec('CREATE INDEX IF NOT EXISTS "InstaWeeklyAward_winner_idx" ON "InstaWeeklyAward" ("guildId","userId")');
  })().catch(e=>{schema=null;throw e;});
@@ -81,22 +82,48 @@ async function settle(guild,channel,state,now){
   await tx.$executeRawUnsafe('UPDATE "InstaAwardState" SET "nextClose"=$1 WHERE "guildId"=$2 AND "nextClose"=$3',BigInt(end+WEEK),guild.id,BigInt(end));
  });
 }
+export function validateInstaAwardRole(guild,role){
+ if(!role||role.guild.id!==guild.id||role.id===guild.id||role.managed||!role.editable)throw Error('Escolha um cargo comum, abaixo do cargo do bot.');
+ if(role.permissions.any([PermissionsBitField.Flags.Administrator,PermissionsBitField.Flags.ManageGuild,PermissionsBitField.Flags.ManageRoles,PermissionsBitField.Flags.ManageChannels,PermissionsBitField.Flags.ManageMessages,PermissionsBitField.Flags.BanMembers,PermissionsBitField.Flags.KickMembers,PermissionsBitField.Flags.ModerateMembers]))throw Error('Escolha um cargo de destaque sem permissões de moderação ou administração.');
+ return role;
+}
+export async function configureInstaAwardRole(guild,role){
+ validateInstaAwardRole(guild,role);
+ await ensureInstaAwardsSchema();
+ const state=await stateFor(guild.id,Date.now());
+ if(role.members.some(m=>!(state.roleId===role.id&&m.id===state.roleOwner)))throw Error('Escolha um cargo exclusivo de destaque, sem outros membros. Assim ninguém perde um cargo que já possui.');
+ await exec('UPDATE "InstaAwardState" SET "selectedRoleId"=$1 WHERE "guildId"=$2',role.id,guild.id);
+ return role;
+}
+async function fetchAwardRole(guild,id){
+ if(!id)return null;
+ try{return await guild.roles.fetch(id);}catch(e){if(e.code===10011)return null;throw e;}
+}
+async function fetchAwardMember(guild,id){
+ if(!id)return null;
+ try{return await guild.members.fetch({user:id,force:true});}catch(e){if(e.code===10007)return null;throw e;}
+}
 async function syncRole(guild,state,active){
+ // No new role is created automatically; retain the previously managed role until an admin chooses another.
+ const targetId=state.selectedRoleId??state.roleId;
+ if(!targetId)return;
  const me=guild.members.me??await guild.members.fetchMe();
  if(!me.permissions.has(PermissionsBitField.Flags.ManageRoles))throw Error('Bot precisa de Gerenciar Cargos');
- let role=null;
- if(state.roleId){try{role=await guild.roles.fetch(state.roleId);}catch(e){if(e.code!==10011)throw e;}}
- if(!role){
-  role=await guild.roles.create({name:ROLE_NAME,color:0xd4b77d,permissions:[],mentionable:false,hoist:false,reason:'Instagram: prêmio semanal automático'});
-  await exec('UPDATE "InstaAwardState" SET "roleId"=$1,"roleOwner"=NULL WHERE "guildId"=$2',role.id,guild.id);
+ const role=await fetchAwardRole(guild,targetId);
+ if(!role)throw Error('Cargo de destaque não existe mais; use /instagram destaque');
+ validateInstaAwardRole(guild,role);
+ const member=await fetchAwardMember(guild,active?.userId),owner=member?.id??null;
+ if(state.roleOwner&&(state.roleOwner!==owner||state.roleId!==targetId)){
+  const oldRole=state.roleId===targetId?role:await fetchAwardRole(guild,state.roleId);
+  const old=await fetchAwardMember(guild,state.roleOwner);
+  if(oldRole&&old?.roles.cache.has(oldRole.id)){
+   if(!oldRole.editable)throw Error('Cargo de destaque anterior não pode ser removido; confira a hierarquia.');
+   await old.roles.remove(oldRole,'Instagram: destaque anterior expirado ou cargo alterado');
+  }
  }
- if(!role.editable)throw Error('Cargo Destaque precisa ficar abaixo do cargo do bot');
- let owner=active?.userId??null,member=null;
- if(owner){try{member=await guild.members.fetch({user:owner,force:true});}catch(e){if(e.code!==10007)throw e;owner=null;}}
- const removeIds=new Set([...role.members.keys(),state.roleOwner].filter(id=>id&&id!==owner));
- for(const id of removeIds){let old;try{old=await guild.members.fetch({user:id,force:true});}catch(e){if(e.code===10007)continue;throw e;}if(old.roles.cache.has(role.id))await old.roles.remove(role,'Instagram: destaque anterior expirado');}
+ // Never remove unrelated members' existing roles.
  if(member&&!member.roles.cache.has(role.id))await member.roles.add(role,'Instagram: publicação mais curtida da semana');
- if(state.roleOwner!==owner)await exec('UPDATE "InstaAwardState" SET "roleOwner"=$1 WHERE "guildId"=$2',owner,guild.id);
+ if(state.roleId!==targetId||state.roleOwner!==owner)await exec('UPDATE "InstaAwardState" SET "roleId"=$1,"roleOwner"=$2 WHERE "guildId"=$3',targetId,owner,guild.id);
 }
 async function announce(guild,award){
  const channel=await guild.channels.fetch(award.channelId);if(!channel?.isTextBased())throw Error('Canal do Instagram indisponível');

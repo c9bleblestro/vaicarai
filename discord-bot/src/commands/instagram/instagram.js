@@ -1,4 +1,5 @@
 import { SlashCommandBuilder, PermissionFlagsBits, EmbedBuilder } from 'discord.js';
+import { configureInstaAwardRole } from '../../utils/instaAwards.js';
 import prisma from '../../database/client.js';
 import { successEmbed, errorEmbed, baseEmbed, Colors } from '../../utils/embed.js';
 
@@ -7,6 +8,11 @@ export default {
     .setName('instagram')
     .setDescription('Configura o módulo de feed automático do Instagram')
     .setDefaultMemberPermissions(PermissionFlagsBits.Administrator)
+    .addSubcommand(sub =>
+      sub.setName('destaque')
+        .setDescription('Seleciona o cargo de destaque semanal do Instagram')
+        .addRoleOption(o => o.setName('cargo').setDescription('Cargo exclusivo que o vencedor receberá').setRequired(true))
+    )
     .addSubcommand(sub =>
       sub.setName('ativar')
         .setDescription('Define este canal como feed do Instagram')
@@ -46,6 +52,18 @@ export default {
   async execute(interaction) {
     const sub   = interaction.options.getSubcommand();
     const canal = interaction.options.getChannel('canal') ?? interaction.channel;
+
+    if (sub === 'destaque') {
+      if (!interaction.guild || !interaction.memberPermissions?.has(PermissionFlagsBits.Administrator)) return interaction.reply({content:'Apenas administradores podem configurar o destaque.',ephemeral:true});
+      await interaction.deferReply({ephemeral:true});
+      try {
+        const role = await configureInstaAwardRole(interaction.guild, interaction.options.getRole('cargo',true));
+        return interaction.editReply({embeds:[successEmbed('Destaque configurado',`Cargo selecionado: ${role}. O bot vai usar este cargo para o vencedor semanal e sincronizar o vencedor atual na próxima verificação.`)],allowedMentions:{parse:[]}});
+      } catch(error) {
+        console.warn('[INSTA AWARD CONFIG]',error?.message??error);
+        return interaction.editReply({embeds:[errorEmbed(error?.message??'Não foi possível configurar o cargo.')],allowedMentions:{parse:[]}});
+      }
+    }
 
     if (sub === 'ativar') {
       await prisma.guildConfig.upsert({
