@@ -1,0 +1,19 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {loadImage} from '@napi-rs/canvas';
+import {instaWeekStart,pickInstaWinner,parseAwardPost} from '../src/utils/instaAwards.js';
+import {makeInstaVerifiedEmoji} from '../src/utils/instaAwardArt.js';
+import {buildInstaPost} from '../src/utils/instaFeed.js';
+test('São Paulo weekly boundary and chronological tiebreak',()=>{
+ assert.equal(new Date(instaWeekStart(Date.parse('2026-12-14T02:59:59Z'))).toISOString(),'2026-12-07T03:00:00.000Z');
+ assert.equal(new Date(instaWeekStart(Date.parse('2026-12-14T03:00:00Z'))).toISOString(),'2026-12-14T03:00:00.000Z');
+ const a={votes:3,createdAt:1,messageId:'1'},b={votes:3,createdAt:2,messageId:'2'};
+ assert.equal(pickInstaWinner([b,a]),a);assert.equal(pickInstaWinner([{votes:0}]),null);
+});
+test('verified badge leaves the existing feed layout and vote controls intact',async()=>{
+ const opts={postId:'123_456',authorId:'123456789012345678',imageUrl:'attachment://post.png'};
+ const a=buildInstaPost(opts).components[0].toJSON(),b=buildInstaPost({...opts,verified:true}).components[0].toJSON();
+ assert.notEqual(a.components[0].content,b.components[0].content);assert.deepEqual(a.components.slice(1),b.components.slice(1));
+ assert.deepEqual(parseAwardPost({author:{id:'bot'},components:[b],id:'msg',createdTimestamp:12},'bot'),{postId:'123_456',authorId:opts.authorId,messageId:'msg',createdAt:12});
+ const img=await loadImage(makeInstaVerifiedEmoji());assert.equal(img.width,128);assert.equal(img.height,128);
+});

@@ -1,0 +1,22 @@
+name: Instagram awards checks
+on:
+  push:
+    branches: [main]
+    paths: ['discord-bot/src/utils/insta*.js','discord-bot/src/utils/emojiManager.js','discord-bot/src/events/messageCreate.js','discord-bot/src/events/ready.js','discord-bot/test/instaAwards.test.js','.github/workflows/insta-awards.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: discord-bot
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-audit --no-fund
+      - run: npx prisma generate
+      - run: node --check src/events/messageCreate.js && node --check src/events/ready.js && node --test test/instaAwards.test.js

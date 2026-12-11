@@ -15,6 +15,7 @@ import {
   PermissionFlagsBits,
 } from 'discord.js';
 import prisma from '../database/client.js';
+import { isInstaVerified } from '../utils/instaAwards.js';
 import { buildInstaPost } from '../utils/instaFeed.js';
 import { getEmoji } from '../utils/emojiManager.js';
 import { buildPartnershipPost } from '../utils/partnershipPanels.js';
@@ -627,7 +628,8 @@ export default {
           for(const {attachment,isVideo,mediaBuf,ext} of attachmentFiles){
             const postId=message.id+'_'+attachment.id;
             const fileName='post_'+attachment.id+'.'+(ext||(isVideo?'mp4':'png'));
-            const payload=buildInstaPost({postId,authorId:message.author.id,content:message.content||'',imageUrl:'attachment://'+fileName});
+            const verified=await isInstaVerified(message.guildId,message.author.id).catch(e=>{console.warn('[INSTA VERIFIED]',e.message);return false;});
+             const payload=buildInstaPost({postId,authorId:message.author.id,content:message.content||'',imageUrl:'attachment://'+fileName,verified});
             const post=await message.channel.send({...payload,files:[new AttachmentBuilder(mediaBuf,{name:fileName})]});
             published.push(post);
           }
