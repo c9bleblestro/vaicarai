@@ -1,6 +1,5 @@
 import { readFile } from 'node:fs/promises';
 import { INSTA_EMOJI_ASSETS } from './instaEmojiAssets.js';
-import { makeGibiEmoji } from './gibiArt.js';
 import { makeShipEmoji } from './shipArt.js';
 import { makeInstaHeaderGif } from './instaHeaderArt.js';
 import { fileURLToPath } from 'node:url';
@@ -13,7 +12,6 @@ const FISHING_ART_DIR = fileURLToPath(new URL('../../assets/fishing/', import.me
 const MAX_APPLICATION_EMOJI_BYTES = 256 * 1024;
 
 const REQUIRED_EMOJIS = [
-  { name: 'gibi_comic', generated: 'gibiComic', mime: 'image/png', fallback: '📖' },
   { name: 'ship_heart', generated: 'shipHeart', mime: 'image/png', fallback: '♡' },
   { name: 'ship_sparkles', generated: 'shipSparkles', mime: 'image/png', fallback: '✧' },
   // ── Originais ──────────────────────────────────────────────────────────────
@@ -229,8 +227,6 @@ export async function initEmojis(client) {
         let mime = def.mime;
         if (def.generated === 'instaHeader') {
           buf = await makeInstaHeaderGif();
-        } else if (def.generated === 'gibiComic') {
-          buf = makeGibiEmoji();
         } else if (def.generated === 'shipHeart' || def.generated === 'shipSparkles') {
           buf = makeShipEmoji(def.generated === 'shipHeart' ? 'heart' : 'sparkles');
         } else if (def.inline) {
