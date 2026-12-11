@@ -125,6 +125,40 @@ async function syncRole(guild,state,active){
  if(member&&!member.roles.cache.has(role.id))await member.roles.add(role,'Instagram: publicação mais curtida da semana');
  if(state.roleId!==targetId||state.roleOwner!==owner)await exec('UPDATE "InstaAwardState" SET "roleId"=$1,"roleOwner"=$2 WHERE "guildId"=$3',targetId,owner,guild.id);
 }
+export async function buildInstaAwardPayload(user,{votes,wins,link,simulation=false,footer='Instagram • Substancy'}){
+ const embed=new EmbedBuilder().setColor(0xd4b77d).setTitle(simulation?'Destaque da semana • SIMULAÇÃO':'Destaque da semana').setDescription('<@'+user.id+'> conquistou o destaque com **'+votes+' curtidas!**\n'+(link?'[Ver publicação vencedora]('+link+')\n':'')+'\n'+(wins>=3?getEmoji('insta_verified')+' **Verificado conquistado**':'**'+wins+'/3** conquistas para o verificado')).setFooter({text:simulation?'Simulação privada • nenhuma recompensa real':footer});
+ const payload={embeds:[embed],allowedMentions:{parse:[]}};
+ try{const png=await renderInstaAward(user,votes,wins);embed.setImage('attachment://destaque.png');payload.files=[new AttachmentBuilder(png,{name:'destaque.png'})];}catch(e){console.warn('[INSTA AWARD ART]',e.message);}
+ return payload;
+}
+export async function previewInstaAward(guild,fallbackUser,{user=null,wins=null}={}){
+ await ensureInstaAwardsSchema();
+ const cfg=await prisma.guildConfig.findUnique({where:{guildId:guild.id},select:{instaChannel:true}});
+ const [state]=await query('SELECT * FROM "InstaAwardState" WHERE "guildId"=$1',guild.id);
+ const roleId=state?.selectedRoleId??state?.roleId;
+ let roleStatus='Não configurado. Use /instagram destaque.';
+ if(roleId){
+  try{const role=await fetchAwardRole(guild,roleId);validateInstaAwardRole(guild,role);const me=guild.members.me??await guild.members.fetchMe();if(!me.permissions.has(PermissionsBitField.Flags.ManageRoles))throw Error('Bot precisa de Gerenciar Cargos');roleStatus='<@&'+role.id+'> — apto para atribuição (sem alterar cargo).';}
+  catch(e){roleStatus='Cargo não utilizável: '+e.message;}
+ }
+ let winner=null,channel=null,rankStatus='Feed não configurado.';
+ if(cfg?.instaChannel){
+  try{
+   channel=await guild.channels.fetch(cfg.instaChannel);if(!channel?.isTextBased()||!channel.messages)throw Error('Canal indisponível.');
+   const now=Date.now(),posts=await readWeek(channel,guild.client.user.id,instaWeekStart(now),now);
+   // Same positive vote count and eligibility as actual awards.
+   while(posts.length){const best=pickInstaWinner(posts);if(!best)break;const member=await fetchAwardMember(guild,best.authorId);if(member&&!member.user.bot){winner=best;break;}posts.splice(posts.indexOf(best),1);}
+   rankStatus=winner?'Líder atual: <@'+winner.authorId+'> • '+winner.votes+' curtidas.':'Nenhuma publicação elegível com curtidas nesta semana.';
+  }catch(e){rankStatus='Não foi possível ler o ranking: '+e.message;winner=null;}
+ }
+ const target=user??(winner?await guild.client.users.fetch(winner.authorId):fallbackUser);
+ const realWins=await instaWinCount(guild.id,target.id);
+ const matching=winner?.authorId===target.id;
+ const simulatedWins=wins??3;
+ const payload=await buildInstaAwardPayload(target,{votes:matching?winner.votes:42,wins:simulatedWins,link:matching?'https://discord.com/channels/'+guild.id+'/'+channel.id+'/'+winner.messageId:null,simulation:true});
+ payload.embeds[0].addFields({name:'Apuração atual',value:rankStatus.slice(0,1024)},{name:'Cargo de destaque',value:roleStatus.slice(0,1024)},{name:'Conquistas reais / simuladas',value:realWins+' reais • '+simulatedWins+' simuladas'+(matching?'':' • 42 curtidas fictícias')});
+ return {payload,target,verified:simulatedWins>=3,likes:matching?winner.votes:42};
+}
 async function announce(guild,award){
  const channel=await guild.channels.fetch(award.channelId);if(!channel?.isTextBased())throw Error('Canal do Instagram indisponível');
  const user=await guild.client.users.fetch(award.userId),wins=await instaWinCount(guild.id,award.userId);
@@ -134,9 +168,8 @@ async function announce(guild,award){
  const recent=await channel.messages.fetch({limit:50,cache:false});
  const existing=recent.find(m=>m.author.id===guild.client.user.id&&m.embeds.some(e=>e.footer?.text===footer));
  if(existing){await exec('UPDATE "InstaWeeklyAward" SET "announcementId"=$1 WHERE "guildId"=$2 AND "weekEnd"=$3',existing.id,guild.id,award.weekEnd);return;}
- const embed=new EmbedBuilder().setColor(0xd4b77d).setTitle('Destaque da semana').setDescription('<@'+award.userId+'> conquistou o destaque com **'+award.votes+' curtidas!**\n[Ver publicação vencedora]('+link+')\n\n'+(wins>=3?getEmoji('insta_verified')+' **Verificado conquistado**':'**'+wins+'/3** conquistas para o verificado')).setFooter({text:footer});
- const payload={embeds:[embed],allowedMentions:{parse:[]},nonce:'ig'+award.messageId,enforceNonce:true};
- try{const png=await renderInstaAward(user,award.votes,wins);embed.setImage('attachment://destaque.png');payload.files=[new AttachmentBuilder(png,{name:'destaque.png'})];}catch(e){console.warn('[INSTA AWARD ART]',e.message);}
+ const payload=await buildInstaAwardPayload(user,{votes:award.votes,wins,link,footer});
+ payload.nonce='ig'+award.messageId;payload.enforceNonce=true;
  const sent=await channel.send(payload);
  await exec('UPDATE "InstaWeeklyAward" SET "announcementId"=$1 WHERE "guildId"=$2 AND "weekEnd"=$3',sent.id,guild.id,award.weekEnd);
 }

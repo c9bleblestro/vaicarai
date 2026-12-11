@@ -1,5 +1,6 @@
 import { SlashCommandBuilder, PermissionFlagsBits, EmbedBuilder } from 'discord.js';
-import { configureInstaAwardRole } from '../../utils/instaAwards.js';
+import { buildInstaPost } from '../../utils/instaFeed.js';
+import { configureInstaAwardRole, previewInstaAward } from '../../utils/instaAwards.js';
 import prisma from '../../database/client.js';
 import { successEmbed, errorEmbed, baseEmbed, Colors } from '../../utils/embed.js';
 
@@ -8,6 +9,12 @@ export default {
     .setName('instagram')
     .setDescription('Configura o módulo de feed automático do Instagram')
     .setDefaultMemberPermissions(PermissionFlagsBits.Administrator)
+    .addSubcommand(sub =>
+      sub.setName('testar')
+        .setDescription('Simula a premiação e o verificado sem alterar resultados')
+        .addUserOption(o => o.setName('usuario').setDescription('Membro para simular (padrão: líder atual ou você)'))
+        .addIntegerOption(o => o.setName('vitorias').setDescription('Vitórias simuladas (padrão: 3)').setMinValue(1).setMaxValue(3))
+    )
     .addSubcommand(sub =>
       sub.setName('destaque')
         .setDescription('Seleciona o cargo de destaque semanal do Instagram')
@@ -52,6 +59,26 @@ export default {
   async execute(interaction) {
     const sub   = interaction.options.getSubcommand();
     const canal = interaction.options.getChannel('canal') ?? interaction.channel;
+
+    if (sub === 'testar') {
+      if (!interaction.guild || !interaction.memberPermissions?.has(PermissionFlagsBits.Administrator)) return interaction.reply({content:'Apenas administradores podem testar o sistema.',ephemeral:true});
+      await interaction.deferReply({ephemeral:true});
+      try {
+        const user=interaction.options.getUser('usuario');
+        if(user?.bot) return interaction.editReply({content:'Escolha um membro humano.'});
+        const {payload,target,verified,likes}=await previewInstaAward(interaction.guild,interaction.user,{user,wins:interaction.options.getInteger('vitorias')});
+        await interaction.editReply(payload);
+        const preview=buildInstaPost({postId:'simulacao_'+interaction.id,authorId:target.id,content:'Prévia privada • publicação de teste',imageUrl:target.displayAvatarURL({extension:'png',size:256,forceStatic:true}),likes,verified});
+        // Use actual feed layout, but disable every action. No test votes or posts can be persisted.
+        const disable=c=>{const d=typeof c.toJSON==='function'?c.toJSON():{...c};if(d.type===2)d.disabled=true;if(d.components)d.components=d.components.map(disable);return d;};
+        await interaction.followUp({...preview,components:preview.components.map(disable),flags:preview.flags|64});
+      }catch(error){
+        console.warn('[INSTA AWARD TEST]',error?.message??error);
+        if(interaction.replied)return interaction.followUp({content:'Não foi possível concluir a prévia do feed.',ephemeral:true});
+        return interaction.editReply({embeds:[errorEmbed('Não foi possível simular: '+String(error?.message??error).slice(0,500))]});
+      }
+      return;
+    }
 
     if (sub === 'destaque') {
       if (!interaction.guild || !interaction.memberPermissions?.has(PermissionFlagsBits.Administrator)) return interaction.reply({content:'Apenas administradores podem configurar o destaque.',ephemeral:true});
