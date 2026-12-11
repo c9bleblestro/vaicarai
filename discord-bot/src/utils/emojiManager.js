@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { INSTA_EMOJI_ASSETS } from './instaEmojiAssets.js';
+import { makeShipEmoji } from './shipArt.js';
 import { makeInstaHeaderGif } from './instaHeaderArt.js';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
@@ -11,6 +12,8 @@ const FISHING_ART_DIR = fileURLToPath(new URL('../../assets/fishing/', import.me
 const MAX_APPLICATION_EMOJI_BYTES = 256 * 1024;
 
 const REQUIRED_EMOJIS = [
+  { name: 'ship_heart', generated: 'shipHeart', mime: 'image/png', fallback: '♡' },
+  { name: 'ship_sparkles', generated: 'shipSparkles', mime: 'image/png', fallback: '✧' },
   // ── Originais ──────────────────────────────────────────────────────────────
   { name: 'f_3bat',              sourceId: '1420292544255889451', animated: true,  fallback: '🦇' },
   { name: 'c_flymoney',          sourceId: '997485969303420978',  animated: false, fallback: '💸' },
@@ -224,6 +227,8 @@ export async function initEmojis(client) {
         let mime = def.mime;
         if (def.generated === 'instaHeader') {
           buf = await makeInstaHeaderGif();
+        } else if (def.generated === 'shipHeart' || def.generated === 'shipSparkles') {
+          buf = makeShipEmoji(def.generated === 'shipHeart' ? 'heart' : 'sparkles');
         } else if (def.inline) {
           buf = Buffer.from(INSTA_EMOJI_ASSETS[def.inline], 'base64');
         } else if (def.asset) {
