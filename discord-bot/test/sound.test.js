@@ -108,3 +108,13 @@ test('Sonosphere: verifica dono e leitura pública, sem enviar token para histó
  assert.equal(v.name,'Example');assert.equal(v.now.name,'Current');assert.equal(v.tracks[0].source,'sonosphere');assert.equal(calls[0].headers.Authorization,'Token token-test-123');assert.equal(calls[1].headers.Authorization,undefined);assert.equal(calls[2].headers.Authorization,undefined);
  assert.equal(mapNow({nowPlaying:null}),null);assert.equal(sonoImage('https://evil.example/api/image/abcd'),null);
 });
+
+test('RPC: interpreta os campos originais do Gateway, inclusive assets e sync_id',async()=>{
+ const {rawPresence,visibleSpotify,presenceTrack,rpcDiagnostic}=await import('../src/utils/soundCore.js');
+ const now=Date.now(),guild={id:'guild'},data={user:{id:'member'},status:'online',activities:[{name:'Spotify',type:2,details:'Música',state:'Artista',sync_id:'track',timestamps:{start:now-20000,end:now+180000},assets:{large_text:'Álbum',large_image:'spotify:'+'b'.repeat(40)}}]};
+ const p=rawPresence(data,guild),track=presenceTrack(p,now);
+ assert.equal(track.album,'Álbum');assert.equal(track.image,'https://i.scdn.co/image/'+'b'.repeat(40));assert.equal(track.key.startsWith('track:'),true);assert.equal(rpcDiagnostic(p,now).activity,true);
+ assert.equal(visibleSpotify(rawPresence({...data,activities:[]},guild),now),null);
+ assert.equal(visibleSpotify(rawPresence({...data,activities:[{name:'Spotify',type:2,details:'Sem tempo',state:'Artista'}]},guild),now).name,'Sem tempo');
+ assert.equal(presenceTrack(rawPresence({...data,activities:[{name:'Spotify',type:0,details:'Falso',state:'Artista'}]},guild),now),null);
+});

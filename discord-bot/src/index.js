@@ -28,7 +28,7 @@ import { applyRequestedCoupleStreakAdjustment } from './utils/interactionStreakA
 import { readdirSync } from 'fs';
 import { fileURLToPath, pathToFileURL } from 'url';
 import path from 'path';
-import {detectPresence} from './utils/soundPresence.js';
+import {detectPresence,installRawRpc} from './utils/soundPresence.js';
 import { startBannerServer } from './utils/shopData.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -111,6 +111,7 @@ process.on('uncaughtException',  err    => console.error('[UNCAUGHT EXCEPTION]',
 
     registerSuperLogs(client);
     if(await detectPresence(client)){client.options.intents.add(GatewayIntentBits.GuildPresences);console.log('[SOUND] Presença Spotify habilitada.');}else console.log('[SOUND] Presença Spotify desabilitada; API e importação continuam disponíveis.');
+    installRawRpc(client);
     await client.login(process.env.DISCORD_TOKEN);
   } catch (error) {
     console.error('[BOOT FATAL] O bot não conseguiu iniciar:', error);

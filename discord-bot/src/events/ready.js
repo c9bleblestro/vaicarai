@@ -136,7 +136,7 @@ export default {
     startCommunityRadioScheduler(client);
     startSoundScheduler(client);
     startSonosphere(client);
-    startPresence(client);
+    void startPresence(client).catch(e=>console.warn('[SOUND RPC]',e?.code??e?.name));
     syncOpenTicketMediaPermissions(client).catch(error => {
       console.warn('[TICKET MÍDIA] Falha na sincronização inicial:', error?.message ?? error);
     });

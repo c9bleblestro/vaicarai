@@ -9,3 +9,6 @@ Nenhuma conta Last.fm/ListenBrainz ou chave de aplicação. Dados de audição f
 
 ## Experimental browser-only source: Sonosphere
 Use /sound conectar. Connect Spotify on Sonosphere first, verify your public listening is working, generate a Sonosphere token in Settings → Applications and click Vincular conta. The token is only used on the official validate-token endpoint and not persisted. Public listening and now-playing are imported automatically, 100 recent listens plus historical pages. Polling is bounded and stops on private/unknown profiles. /sound desconectar deletes the link and local data. The actual Spotify authorization requires a real user test, and API availability can change. Existing device collectors remain optional.
+
+## Spotify RPC (preferred)
+/sound conectar shows diagnostic output for the consenting user's presence, including raw Gateway receipt, metadata and timestamps. /sound confirmar selects Discord RPC, stops the experimental Sonosphere linkage and retains historical scrobbles. No extra app or OAuth is necessary. Uses official bot Gateway events PRESENCE_UPDATE, GUILD_MEMBERS_CHUNK and GUILD_CREATE, plus existing member presence. Only opted-in accounts are processed. Discord may omit Spotify activity for privacy or other reasons; no direct Spotify API or full offline history is claimed.

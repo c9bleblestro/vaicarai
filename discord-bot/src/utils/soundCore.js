@@ -37,9 +37,9 @@ export function presenceTrack(p,now=Date.now()){
  const a=p?.activities?.find(v=>String(v.name).toLowerCase()==='spotify'&&Number(v.type)===2);if(!a)return null;
  const start=Number(a.timestamps?.start),end=Number(a.timestamps?.end);
  if(!a.details||!a.state||!Number.isFinite(start)||!Number.isFinite(end)||end<=start||end<now-5000||start>now+5000||end-start>24*3600000)return null;
- const name=clean(a.details),artist=clean(a.state),album=clean(a.assets?.largeText),image=spotifyCover(String(a.assets?.largeImage??'').replace(/^spotify:/,''));
+ const name=clean(a.details),artist=clean(a.state),album=clean(a.assets?.largeText??a.assets?.large_text),image=spotifyCover(String(a.assets?.largeImage??a.assets?.large_image??'').replace(/^spotify:/,''));
  if(!name||!artist)return null;
- return {name,artist,album,image,time:Math.floor(start/1000),start,end,source:'discord',key:String(a.syncId??'')+':'+start+':'+norm(name)+':'+norm(artist)};
+ return {name,artist,album,image,time:Math.floor(start/1000),start,end,source:'discord',key:String(a.syncId??a.sync_id??'')+':'+start+':'+norm(name)+':'+norm(artist)};
 }
 export function qualifyingDuration(track){return Math.min(240000,(track.end-track.start)/2);}
 export function periodDays(p){return {semana:7,mes:30,trimestre:90,semestre:180,ano:365}[p]??null;}
@@ -50,5 +50,14 @@ export function visibleSpotify(p,now=Date.now()){
  const a=p?.activities?.find(v=>String(v.name).toLowerCase()==='spotify'&&Number(v.type)===2);
  if(!a)return null;const name=clean(a.details),artist=clean(a.state);if(!name||!artist)return null;
  if(a.timestamps?.end&&Number(a.timestamps.end)<now-5000)return null;
- return {name,artist,album:clean(a.assets?.largeText),image:spotifyCover(String(a.assets?.largeImage??'').replace(/^spotify:/,'')),playing:true,source:'discord'};
+ return {name,artist,album:clean(a.assets?.largeText??a.assets?.large_text),image:spotifyCover(String(a.assets?.largeImage??a.assets?.large_image??'').replace(/^spotify:/,'')),playing:true,source:'discord'};
+}
+
+export function rawPresence(data,guild){
+ if(!data?.user?.id||!guild)return null;
+ return {guild,userId:data.user.id,user:{bot:data.user.bot===true},status:data.status??'unknown',activities:Array.isArray(data.activities)?data.activities:[]};
+}
+export function rpcDiagnostic(p,now=Date.now()){
+ const activity=visibleSpotify(p,now);
+ return {status:p?.status??'unknown',received:!!p,activity:!!activity,metadata:activity?{name:activity.name,artist:activity.artist}:null,timestamps:!!presenceTrack(p,now),types:(p?.activities??[]).map(a=>Number(a.type)).filter(Number.isFinite)};
 }
