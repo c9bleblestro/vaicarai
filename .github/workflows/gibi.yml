@@ -1,0 +1,21 @@
+name: Gibi command checks
+on:
+  push:
+    branches: [main]
+    paths: ['discord-bot/src/utils/gibi*.js','discord-bot/src/utils/emojiManager.js','discord-bot/src/commands/interacoes/gibi.js','discord-bot/test/gibi.test.js','.github/workflows/gibi.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  comic:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: discord-bot
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-audit --no-fund
+      - run: node --test test/gibi.test.js test/ship.test.js
