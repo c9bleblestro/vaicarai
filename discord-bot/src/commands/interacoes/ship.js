@@ -4,11 +4,40 @@ import {getEmoji} from '../../utils/emojiManager.js';
 import {renderShip,SHIP_COLOR} from '../../utils/shipArt.js';
 const safe={parse:[],repliedUser:false};
 const simple=content=>({content,allowedMentions:safe});
-const nameOf=u=>String(u?.displayName??u?.globalName??u?.username??u?.user?.username??'Membro');
 export function shipName(a,b){
- const clean=x=>Array.from(String(x).normalize('NFC').replace(/[\p{C}\p{Z}]/gu,'').replace(/[^\p{L}\p{N}\p{M}]/gu,'')).slice(0,24);
- const x=clean(a),y=clean(b),first=x.slice(0,Math.ceil(x.length/2)),last=y.slice(Math.floor(y.length/2));
- const s=[...first,...last].join('');return s||'Cupido';
+ const clean=v=>{const raw=String(typeof v==='string'?v:v?.user?.username??v?.username??'').normalize('NFKD').replace(/\p{M}/gu,'').toLowerCase().replace(/[^a-z0-9]/g,'');return (raw.replace(/\d+/g,'')||raw).slice(0,32);};
+ const x=clean(a),y=clean(b);
+ if(!x||!y)return 'Cupido';
+ const candidates=new Map(),vowel=c=>/[aeiouy]/.test(c??'');
+ for(const [p,q] of [[x,y],[y,x]]){
+  for(let i=1;i<=Math.min(p.length,7);i++)for(let j=1;j<=Math.min(q.length,7);j++){
+   const l=p.slice(0,i),r=q.slice(-j);
+   let overlap=0;while(overlap<Math.min(2,i-1,j-1)&&l.slice(-overlap-1)===r.slice(0,overlap+1))overlap++;
+   if(!overlap&&l.at(-1)===r[0]&&i>1&&j>1)overlap=1;
+   const s=l+r.slice(overlap);
+   if(s===x||s===y||s.length>15)continue;
+   let score=24-2.5*Math.abs(s.length-7)-1.5*Math.abs(i-j);
+   score+=Math.min(i,4)*2+Math.min(j,4)*2;
+   if(i===p.length&&p.length>3)score-=3;
+   if(j===q.length&&q.length>3)score-=3;
+   if(i===1||j===1)score-=7;
+   if(i>1&&vowel(p[i-1])&&!vowel(p[i]))score+=2;
+   const at=q.length-j;
+   if(at>0&&!vowel(q[at])&&vowel(q[at+1]))score+=3;
+   if(at>0&&vowel(q[at-1])&&!vowel(q[at]))score+=2;
+   if(vowel(s.at(-1)))score+=2;
+   if(vowel(l.at(-1))!==vowel(r[overlap]))score+=2;
+   if(overlap)score+=2;
+   score-= (s.match(/[^aeiouy0-9]{3,}/g)??[]).reduce((n,v)=>n+3*(v.length-2),0);
+   score-= (s.match(/[aeiouy]{3,}/g)??[]).reduce((n,v)=>n+3*(v.length-2),0);
+   if(!/[aeiouy]/.test(s))score-=10;
+   if(/(.)\1\1/.test(s))score-=6;
+   if(/^[a-z]/.test(s))score+=1;
+   candidates.set(s,Math.max(candidates.get(s)??-Infinity,score));
+  }
+ }
+ const best=[...candidates].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0]))[0]?.[0]??(x.slice(0,7)+y.slice(-7));
+ return best[0].toUpperCase()+best.slice(1);
 }
 export function shipPhrase(n){
  if(n===100)return 'Duas almas, um só coração.';
@@ -21,7 +50,7 @@ export function shipPhrase(n){
 }
 export async function buildShip(a,b,score=randomInt(101)){
  if(!a||!b||a.id===b.id||a.bot||b.bot||a.user?.bot||b.user?.bot)return simple('Escolha duas pessoas diferentes. Ex.: s ship @membro.');
- const name=escapeMarkdown(shipName(nameOf(a),nameOf(b)));
+ const name=escapeMarkdown(shipName(a,b));
  const content=getEmoji('ship_heart')+' | O nome do ship é **'+name+'**\n'+getEmoji('ship_sparkles')+' | A compatibilidade é de **'+score+'%**';
  const embed=new EmbedBuilder().setColor(SHIP_COLOR).setDescription(shipPhrase(score)).setFooter({text:'Compatibilidade sorteada • apenas uma brincadeira'});
  try{
