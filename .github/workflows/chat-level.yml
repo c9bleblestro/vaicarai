@@ -97,6 +97,13 @@ jobs:
           node --check src/utils/economyCards.js
       - name: Prepare isolated test database
         run: npx prisma db push --skip-generate
+      - name: Check Substancy Sound
+        run: |
+          node --check src/utils/soundCore.js
+          node --check src/utils/soundDb.js
+          node --check src/utils/soundArt.js
+          node --check src/commands/general/sound.js
+          node --test test/sound.test.js
       - name: Test standalone VIP store (catalog, art and atomic purchases)
         run: node --check src/utils/vipStoreUI.js && node --check src/utils/vipStoreDb.js && node --test test/vipStore.test.js
       - name: Test invite template and long advertisements

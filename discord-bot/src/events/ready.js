@@ -7,6 +7,7 @@ import { startBumpReminderScheduler } from '../utils/bumpReminder.js';
 import { configuredBoostRoleIds, syncBoostRoles } from '../utils/boostRoles.js';
 import { startCallRankScheduler } from '../utils/callRank.js';
 import { startCommunityRadioScheduler } from '../utils/communityRadio.js';
+import {startSoundScheduler} from '../utils/soundDb.js';
 import { syncOpenTicketMediaPermissions } from '../utils/ticketPermissions.js';
 
 // ─── VIP expirado ─────────────────────────────────────────────────────────────
@@ -131,6 +132,7 @@ export default {
     startBumpReminderScheduler(client);
     startCallRankScheduler(client);
     startCommunityRadioScheduler(client);
+    startSoundScheduler(client);
     syncOpenTicketMediaPermissions(client).catch(error => {
       console.warn('[TICKET MÍDIA] Falha na sincronização inicial:', error?.message ?? error);
     });

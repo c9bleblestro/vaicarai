@@ -1044,3 +1044,23 @@ model VipStoreArt {
   imageData Bytes
   @@id([guildId,key])
 }
+
+model SoundLink {
+  guildId String
+  userId String
+  name String
+  nameKey String
+  artists Json @default("[]")
+  syncedAt DateTime? @db.Timestamptz(6)
+  style String @default("graphite")
+  notify Boolean @default(false)
+  profile Boolean @default(false)
+  @@id([guildId,userId])
+  @@unique([guildId,nameKey])
+}
+model SoundCrown {
+  guildId String
+  artistKey String
+  userId String
+  @@id([guildId,artistKey])
+}

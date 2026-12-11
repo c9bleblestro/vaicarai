@@ -72,7 +72,7 @@ test('estúdio oferece opções, valida seleção e salva somente a preferência
   }finally{await prisma.userProfile.deleteMany({where:{userId}});await prisma.$disconnect();}
 });
 
-test('layout novo preserva o banner à esquerda e o avatar real à direita',async()=>{
+test('layout panorâmico preserva o banner e o avatar real sobreposto',async()=>{
   const c=createCanvas(120,120),ctx=c.getContext('2d');ctx.fillStyle='#11cc77';ctx.fillRect(0,0,120,120);
   const banner=await loadImage(c.toBuffer('image/png'));
   ctx.fillStyle='#3377ff';ctx.fillRect(0,0,120,120);
@@ -80,8 +80,8 @@ test('layout novo preserva o banner à esquerda e o avatar real à direita',asyn
   const img=await generateProfileCard({...params,avatarUrl,_bannerImage:banner,_returnCanvas:true,appearance:{theme:'blush',decor:'none'}});
   const result=img.getContext('2d');
   assert.deepEqual([...result.getImageData(280,90,1,1).data],[17,204,119,255]);
-  // The right-hand portrait area cannot be part of the equipped banner.
-  assert.notDeepEqual([...result.getImageData(659,124,1,1).data],[17,204,119,255]);
+  // O avatar sobreposto ao banner precisa conservar a foto original.
+  assert.deepEqual([...result.getImageData(116,190,1,1).data],[51,119,255,255]);
   assert.ok(Object.hasOwn(PROFILE_EFFECTS,'dream'));
   assert.ok(Object.hasOwn(PROFILE_EFFECTS,'aurora'));
 });
@@ -110,7 +110,7 @@ test('novos efeitos animam pixels sem substituir foto, banner ou valores',async(
   const render=phase=>{const c=createCanvas(800,600),ctx=c.getContext('2d');ctx.drawImage(base,0,0);drawProfileEffect(ctx,appearance,phase,base);return c;};
   const a=render(.31),z=render(.66);
   assert.ok(!a.toBuffer('image/png').equals(z.toBuffer('image/png')),effect+' needs real movement');
-  for(const c of [a,z]){const ctx=c.getContext('2d');assert.deepEqual([...ctx.getImageData(280,90,1,1).data],[17,204,119,255]);assert.deepEqual([...ctx.getImageData(659,124,1,1).data],[...base.getContext('2d').getImageData(659,124,1,1).data]);}
+  for(const c of [a,z]){const ctx=c.getContext('2d');assert.deepEqual([...ctx.getImageData(280,90,1,1).data],[17,204,119,255]);assert.deepEqual([...ctx.getImageData(116,190,1,1).data],[...base.getContext('2d').getImageData(116,190,1,1).data]);}
   if(effect==='reflection'){
    assert.ok(base.profileTextMask);
    const c=a.getContext('2d').getImageData(0,0,800,600).data,original=base.getContext('2d').getImageData(0,0,800,600).data,m=base.profileTextMask.getContext('2d').getImageData(0,0,800,600).data;
@@ -127,7 +127,7 @@ test('o layout novo é universal e não depende de trocar tema ou cores',async()
  const banner=await loadImage(c.toBuffer('image/png'));
  for(const theme of ['classic','noir','rose','blush','graphite']){
   const card=await generateProfileCard({...params,appearance:{theme,decor:'none',signature:'Assinatura real'},cardBg1:'#18191b',cardBg2:'#18191b',cardPanelColor:'#222326',_bannerImage:banner,_returnLayers:true});
-  assert.deepEqual(card.bannerRect,[24,24,516,150,20]);
+  assert.deepEqual(card.bannerRect,[24,24,752,194,18]);
   const fg=card.foreground.getContext('2d');
   assert.ok(fg.getImageData(60,317,1,1).data[3]>0);
  }

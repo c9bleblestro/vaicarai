@@ -7,6 +7,8 @@ import {
   AttachmentBuilder,
 } from 'discord.js';
 import prisma from '../../database/client.js';
+import {profileSound} from '../../utils/soundDb.js';
+import {configured as soundConfigured} from '../../utils/soundCore.js';
 import { getVipVisuals } from '../../utils/vipStoreDb.js';
 import { vipBanner } from '../../utils/vipStoreArt.js';
 import { getMemberLevel } from '../../utils/chatLevel.js';
@@ -145,6 +147,8 @@ export async function buildProfilePayload({ userId, guildId, guild, target, incl
   };
 
   const { buf, filename, animationUnavailable } = await renderProfileAttachment(cardParams);
+  const sound=soundConfigured()&&guild?await profileSound(guild,userId).catch(()=>null):null;
+  const soundText=sound?'🎧 **Substancy Sound** · '+String(sound.artist).replace(/[*_~`@\\|<>]/g,'').slice(0,100)+' · '+sound.crowns+' coroas (ranking sincronizado)':null;
   const components = [];
   if (includeCustomization) components.push(profileEditMenu());
   components.push(profileRefreshRow(userId));
@@ -152,7 +156,7 @@ export async function buildProfilePayload({ userId, guildId, guild, target, incl
   return {
     files: [new AttachmentBuilder(buf, { name: filename })],
     components,
-    content: animationUnavailable?'Não consegui renderizar a animação agora. Use Atualizar para tentar novamente.':null,
+    content: [soundText,animationUnavailable?'Não consegui renderizar a animação agora. Use Atualizar para tentar novamente.':null].filter(Boolean).join('\n')||null,
     allowedMentions: {parse:[],repliedUser:false},
   };
 }
