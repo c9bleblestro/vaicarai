@@ -1,3 +1,4 @@
+import {handleSoundVerify} from '../commands/general/sound.js';
 import { handleVipStore } from '../utils/vipStoreUI.js';
 import {handleBusinessInteraction} from '../commands/economia/empresa.js';
 import {handleSuperLogs} from '../utils/superLogsPanel.js';
@@ -660,6 +661,8 @@ export default {
       if (interaction.isModalSubmit() && interaction.customId === 'callrank_customize') {
         return await handleCallRankCustomization(interaction);
       }
+
+      if (interaction.isModalSubmit() && interaction.customId === 'sound:verify') return handleSoundVerify(interaction);
 
       // ── AUTOCOMPLETE ────────────────────────────────────────────────────────
       if (interaction.isAutocomplete()) {

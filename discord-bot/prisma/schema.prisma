@@ -1046,6 +1046,7 @@ model VipStoreArt {
 }
 
 model SoundLink {
+  provider String @default("lastfm")
   guildId String
   userId String
   name String

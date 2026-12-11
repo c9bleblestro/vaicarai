@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {similarity,rankArtist,crowns,streak,image,api} from '../src/utils/soundCore.js';
+import {similarity,rankArtist,crowns,streak,releaseCover,verifyToken,mapStats,mapListen} from '../src/utils/soundCore.js';
 import {renderSound,animateSound} from '../src/utils/soundArt.js';
 import command from '../src/commands/general/sound.js';
 const artist=(name,plays)=>({name,plays});
@@ -20,9 +20,19 @@ test('foguinho conta dias distintos no fuso de Brasília',()=>{
  const ts=x=>Date.parse(x)/1000;
  assert.equal(streak([ts('2026-12-10T21:00:00Z'),ts('2026-12-09T21:00:00Z'),ts('2026-12-09T23:00:00Z')],new Date('2026-12-11T12:00:00Z')),2);
 });
-test('imagens de origem desconhecida são rejeitadas',()=>{
- assert.equal(image({image:[{'#text':'https://evil.example/a.png'}]}),null);
- assert.equal(image({image:[{'#text':'https://lastfm.freetls.fastly.net/i/u/300x300/a.png'}]}),'https://lastfm.freetls.fastly.net/i/u/300x300/a.png');
+test('capas só usam UUID do Cover Art Archive',()=>{
+ assert.equal(releaseCover('https://evil.example/a.png'),null);
+ assert.equal(releaseCover('19e4f6cc-ca0c-4897-8dfc-a36914b7f998'),'https://coverartarchive.org/release/19e4f6cc-ca0c-4897-8dfc-a36914b7f998/front-250');
+});
+test('verificação usa header privado e identidade retornada pelo serviço',async()=>{
+ const token='a'.repeat(32);
+ const user=await verifyToken(token,async(u,o)=>{assert.equal(u.hostname,'api.listenbrainz.org');assert.equal(u.pathname,'/1/validate-token');assert.equal(u.search,'');assert.equal(o.headers.Authorization,'Token '+token);return new Response(JSON.stringify({valid:true,user_name:'Example'}),{status:200});});
+ assert.equal(user,'Example');
+ await assert.rejects(verifyToken(token,async()=>new Response(JSON.stringify({valid:false}),{status:200})),/inválido/);
+});
+test('mapeia estatísticas e histórico oficiais',()=>{
+ assert.deepEqual(mapStats([{artist_name:'Example',listen_count:12}], 'artist')[0],{name:'Example',artist:'',plays:12,mbid:null,image:null});
+ assert.equal(mapListen({listened_at:123,track_metadata:{track_name:'Track',artist_name:'Artist'}}).name,'Track');
 });
 test('23 subcomandos próprios são válidos para registro Discord',()=>{
  const json=command.data.toJSON();assert.equal(json.name,'sound');assert.ok(json.options.length<=25);

@@ -1,10 +1,12 @@
-# SUBSTANCY SOUND
-Módulo social independente de /fm (rádio). Para ativar, crie uma aplicação Last.fm em https://www.last.fm/api/account/create e configure LASTFM_API_KEY e LASTFM_API_SECRET como variáveis privadas no serviço web do Railway. Para /sound julgar, configure também GROQ_API_KEY. Não coloque credenciais em Git.
+# SUBSTANCY SOUND — ListenBrainz
+API pública gratuita, nenhuma chave de aplicação no Railway. A rádio /fm continua independente.
+1. /sound conectar abre um painel privado de links.
+2. Crie conta em https://listenbrainz.org/ (MusicBrainz), configure Spotify em https://listenbrainz.org/settings/ ou outro scrobbler compatível.
+3. /sound confirmar abre um modal privado. Copie o User token das configurações para provar a propriedade, usando somente o endpoint oficial GET /1/validate-token. O token não é gravado, não entra no cache e não é utilizado para alterar histórico. Pode ser redefinido após a confirmação. Não envie tokens por mensagens.
+4. /sound agora; /sound ajuda lista os comandos. /sound desconectar elimina vínculo, preferências e ranking locais.
 
-Fluxo: /sound conectar → botão de autorização oficial → /sound confirmar. A autorização confirma a conta real; nenhum token de sessão ou senha é persistido. Dados públicos entram no ranking do servidor; /sound desconectar remove dados locais. /sound notificacoes e /sound exibir são opt-in. Usuários podem revogar o acesso também no Last.fm.
+O histórico de audição do ListenBrainz é público. Ao vincular, o usuário participa dos rankings; exibição no perfil e notificações são opcionais. Dados antigos de Last.fm precisam de novo vínculo e não são usados nos rankings. Importação de histórico e configuração do Spotify são feitas no ListenBrainz. Evite conectar duas fontes duplicadas.
 
-Comandos: /sound ajuda, agora, dominador, coroas, artistas, faixas, albuns, mosaico, sintonia, recibo, iceberg, replay, perfil, julgar, discos, soulmate, streak, estilo. Prefixo s sound [subcomando] e aliases próprios, com autorização e preferências via slash privada.
+As estatísticas são pré-calculadas no serviço; podem demorar a aparecer. Música atual usa playing-now, com fallback explícito para a última ouvida. Contagem pessoal da faixa só aparece quando encontrada no top 1000 de todo o histórico. Capas reais do Cover Art Archive quando há MBID mapeado. Sem capa usa arte neutra. Iceberg usa contagem de ouvintes da API de popularidade. Foguinho consulta até 2.000 reproduções recentes. Coroas usam top 200 artistas por membro, snapshots de até 48 h; empate não concede coroa. Discos e conquistas não mexem nos coins. Temas gratuitos graphite/light e estilos animados das coleções VIP existentes. /sound julgar depende de GROQ_API_KEY, separadamente.
 
-Rankings: top 200 artistas por conta, sincronização de até 25 contas a cada 15 minutos; snapshots de até 48 horas, sem coroas em empates. Avisos privados dependem de opt-in. Compatibilidade usa similaridade de cosseno ponderada. Foguinho considera até 2.000 scrobbles recentes. Discos e conquistas são calculados a partir de reproduções, sem alterar a economia. Temas graphite/light gratuitos; Fallen/Heart/Midnight desbloqueados pela posse de um item da coleção VIP existente. GIF especial no comando agora. Capas ausentes usam ícone neutro, nunca imagem inventada. Visualizador decorativo, não representa posição de reprodução.
-
-Testar em produção: vincular dois membros, consultar /sound agora, confirmar a origem das capas e números no Last.fm, comparar rankings e afinidade, equipar tema VIP, desligar exibição, desvincular e verificar remoção do ranking. Não confundir a presença Spotify com scrobbles: o membro deve configurar o scrobbling no Last.fm.
+Documentação: https://listenbrainz.readthedocs.io/en/latest/users/api/core.html e statistics.html.
