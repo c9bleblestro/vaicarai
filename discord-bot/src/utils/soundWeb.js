@@ -12,7 +12,7 @@ function authHeader(req,scheme){const h=req.headers.authorization??'';return h.s
 export async function handleSoundHttp(req,res,url){
  const p=url.pathname,m=req.method;if(!(p==='/sound'||p==='/sound/'||p.startsWith('/sound/api/')||p.startsWith('/sound/profile/')||p.startsWith('/sound/1/')||p.startsWith('/1/')))return false;
  res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Referrer-Policy','no-referrer');res.setHeader('X-Frame-Options','DENY');
- if(m==='GET'&&(p==='/sound'||p==='/sound/'||/^\/sound\/profile\/\d{17,20}\/\d{17,20}$/.test(p))){res.setHeader('Content-Type','text/html; charset=utf-8');res.setHeader('Cache-Control','no-store');res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' https://i.scdn.co https://coverartarchive.org https://*.archive.org; base-uri 'none'; frame-ancestors 'none'; form-action 'none'");res.end(await readFile(html));return true;}
+ if(m==='GET'&&(p==='/sound'||p==='/sound/'||/^\/sound\/profile\/\d{17,20}\/\d{17,20}$/.test(p))){res.setHeader('Content-Type','text/html; charset=utf-8');res.setHeader('Cache-Control','no-store');res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' https://i.scdn.co https://sonosphere.fm https://coverartarchive.org https://*.archive.org; base-uri 'none'; frame-ancestors 'none'; form-action 'none'");res.end(await readFile(html));return true;}
  try{
  const route=p.replace(/^\/sound(?=\/1\/)/,'').replace(/\/$/,'');const app=route.startsWith('/1/');
  const token=authHeader(req,app?'Token':'Bearer');

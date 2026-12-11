@@ -96,3 +96,15 @@ test('HTTP: coletor independente autentica, envia música atual, registra e limp
  assert.equal((await nowPlaying(r)).playing,undefined);
  }finally{await unlink(guild,user);await new Promise(resolve=>srv.close(resolve));}
 });
+
+test('Sonosphere: verifica dono e leitura pública, sem enviar token para histórico',async()=>{
+ const {verifySonosphere,mapNow,sonoImage}=await import('../src/utils/soundSonosphere.js');
+ const calls=[];
+ const v=await verifySonosphere('token-test-123',async(u,o)=>{calls.push({url:u.pathname,headers:o.headers});let d;
+ if(u.pathname==='/1/validate-token')d={valid:true,user_name:'Example'};
+ else if(u.pathname.endsWith('/listens'))d={payload:{listens:[{listened_at:1795219200,track_metadata:{track_name:'A',artist_name:'B'}}]}};
+ else d={nowPlaying:{title:'Current',artist:'Artist',imageUrl:'https://sonosphere.fm/api/image/abcd'}};
+ return new Response(JSON.stringify(d),{status:200});});
+ assert.equal(v.name,'Example');assert.equal(v.now.name,'Current');assert.equal(v.tracks[0].source,'sonosphere');assert.equal(calls[0].headers.Authorization,'Token token-test-123');assert.equal(calls[1].headers.Authorization,undefined);assert.equal(calls[2].headers.Authorization,undefined);
+ assert.equal(mapNow({nowPlaying:null}),null);assert.equal(sonoImage('https://evil.example/api/image/abcd'),null);
+});

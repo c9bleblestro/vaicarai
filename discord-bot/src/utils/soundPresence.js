@@ -1,5 +1,6 @@
 import {presenceTrack,qualifyingDuration,visibleSpotify} from './soundCore.js';
 import {getLink,setNow,clearNow,saveListens} from './soundDb.js';
+import {getSonosphere} from './soundSonosphere.js';
 let enabled=process.env.SOUND_DISCORD_PRESENCE==='true';
 export const presenceEnabled=()=>enabled;
 // Only request the privileged intent if the application flags explicitly permit it.
@@ -16,7 +17,7 @@ export function observePresence(p){if(!presenceEnabled()||!p?.guild?.id||!p.user
  if(old&&old.track.key===t?.key)return;
  if(old){clearTimeout(old.timer);active.delete(k);await clearNow(g,u);}
  if(!t)return;
- const r=await getLink(g,u);if(!r)return;
+ const r=await getLink(g,u);if(!r||await getSonosphere(g,u))return;
  const observed=Date.now(),required=qualifyingDuration(t);
  if(required<15000||t.end-observed<required){await setNow(r,t,t.end);return;}
  await setNow(r,t,t.end);
@@ -24,7 +25,7 @@ export function observePresence(p){if(!presenceEnabled()||!p?.guild?.id||!p.user
  entry.timer=setTimeout(()=>void serialize(k,async()=>{
  if(active.get(k)!==entry)return;
  const latest=presenceTrack(p.guild.presences.cache.get(u)??p.guild.members.cache.get(u)?.presence);
- if(latest?.key!==t.key||!await getLink(g,u))return;
+ if(latest?.key!==t.key||!await getLink(g,u)||await getSonosphere(g,u))return;
  await saveListens(r,[t]);
  }),required);entry.timer.unref?.();
  });}

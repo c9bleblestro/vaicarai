@@ -7,6 +7,7 @@ import { startBumpReminderScheduler } from '../utils/bumpReminder.js';
 import { configuredBoostRoleIds, syncBoostRoles } from '../utils/boostRoles.js';
 import { startCallRankScheduler } from '../utils/callRank.js';
 import { startCommunityRadioScheduler } from '../utils/communityRadio.js';
+import {startSonosphere} from '../utils/soundSonosphere.js';
 import {startPresence} from '../utils/soundPresence.js';
 import {startSoundScheduler} from '../utils/soundDb.js';
 import { syncOpenTicketMediaPermissions } from '../utils/ticketPermissions.js';
@@ -134,6 +135,7 @@ export default {
     startCallRankScheduler(client);
     startCommunityRadioScheduler(client);
     startSoundScheduler(client);
+    startSonosphere(client);
     startPresence(client);
     syncOpenTicketMediaPermissions(client).catch(error => {
       console.warn('[TICKET MÍDIA] Falha na sincronização inicial:', error?.message ?? error);

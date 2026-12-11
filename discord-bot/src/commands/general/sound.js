@@ -1,6 +1,7 @@
 import {SlashCommandBuilder,MessageFlags,ContainerBuilder,TextDisplayBuilder,MediaGalleryBuilder,MediaGalleryItemBuilder,AttachmentBuilder,ActionRowBuilder,ButtonBuilder,ButtonStyle,ModalBuilder,TextInputBuilder,TextInputStyle,escapeMarkdown} from 'discord.js';
 import {periods,count,similarity,rankArtist,crowns} from '../../utils/soundCore.js';
 import {getLink,link,unlink,guildRows,preference,issueToken,revoke,top,recent,nowPlaying,totalListens,personalPlays,popularity,listeningStreak} from '../../utils/soundDb.js';
+import {verifySonosphere,connectSonosphere,syncSonosphere,getSonosphere} from '../../utils/soundSonosphere.js';
 import {soundOrigin} from '../../utils/soundWeb.js';
 import {presenceEnabled,observePresence,stopPresence,currentSpotify} from '../../utils/soundPresence.js';
 import {storeState} from '../../utils/vipStoreDb.js';
@@ -17,7 +18,7 @@ const fmt=x=>count(x).toLocaleString('pt-BR');
 const safe={parse:[],repliedUser:false};
 const scope='Ranking dos membros inscritos • top 200 artistas por conta • dados locais, incluindo importações autodeclaradas';
 const plain=content=>({content,allowedMentions:safe});
-function help(){return plain('**SUBSTANCY SOUND**\nUse /sound conectar e /sound confirmar para ativar. Seus registros participam dos rankings deste servidor. /sound token conecta aplicativos; /sound desconectar exclui seu histórico deste servidor.\n'+Object.entries(defs).filter(([k])=>!['conectar','confirmar','desconectar','ajuda'].includes(k)).map(([k,v])=>'/sound '+k+' — '+v).join('\n'));}
+function help(){return plain('**SUBSTANCY SOUND**\nUse /sound conectar para vincular seu perfil Sonosphere pelo navegador. /sound confirmar abre o painel privado. /sound desconectar exclui seu histórico deste servidor.\n'+Object.entries(defs).filter(([k])=>!['conectar','confirmar','desconectar','ajuda'].includes(k)).map(([k,v])=>'/sound '+k+' — '+v).join('\n'));}
 async function ownedStyle(g,u,s){if(['graphite','light'].includes(s))return true;const state=await storeState(g,u);return state.owned.some(x=>String(x.itemKey).startsWith(s+'_')||x.itemKey==='reward_'+s);}
 async function card(model,row,g,u){
  let style=row?.style??'graphite';if(!await ownedStyle(g,u,style).catch(()=>false))style='graphite';
@@ -39,13 +40,14 @@ async function run(ctx,sub,opts={}){
  if(sub==='ajuda')return help();
  if(sub==='desconectar'){if(opts.value!=='sim')throw Error('Confirme a exclusão com /sound desconectar confirmar:Sim. Isso apaga seu histórico neste servidor.');await stopPresence(g,u);await unlink(g,u);return plain('Sound desativado. Histórico e tokens deste servidor excluídos.');}
  if(sub==='conectar'){
-  const origin=soundOrigin();return {...plain('**SUBSTANCY SOUND • Seu próprio histórico**\nUse /sound confirmar para autorizar a coleta de atividades Spotify visíveis no Discord (quando habilitada). Seus registros entram nos rankings deste servidor. O perfil público (site e /perfil) e avisos são opcionais. Para registrar fora do Discord use /sound token e um aplicativo compatível, como Pano Scrobbler (servidor personalizado). Para importar histórico ou ver estatísticas, abra seu painel privado. Para excluir tudo use /sound desconectar. '+(presenceEnabled()?'Registro pelo Discord habilitado.':'Registro pelo Discord ainda precisa ser habilitado pela administração; aplicativo e importação independem disso.')), ...(origin?{components:[new ActionRowBuilder().addComponents(new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel('Conhecer Sound').setURL(origin+'/sound'),new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel('Pano Scrobbler').setURL('https://github.com/kawaiiDango/pano-scrobbler'))]}:{})};
+  const origin=soundOrigin(),cfg=await getSonosphere(g,u);
+  return {...plain('**SUBSTANCY SOUND • Conexão pelo navegador**\n1. Crie sua conta no Sonosphere e procure a conexão Spotify.\n2. Autorize o Spotify e confira se as músicas aparecem no seu perfil público.\n3. Em Settings → Applications, gere um token do Sonosphere e use o botão Vincular conta abaixo. O token só comprova a propriedade; não é armazenado.\nA sincronização é automática, sem aplicativo instalado. Integração em teste; depende de o Sonosphere receber seu Spotify. O histórico importado participa dos rankings deste servidor. Use /sound desconectar para excluir seus dados locais.\n'+(cfg?'Status do vínculo: '+({ok:'sincronizado',pending:'pendente',private:'perfil privado/inexistente',error:'falha temporária'}[cfg.status]??cfg.status):'Nenhuma conta Sonosphere vinculada.')),components:[new ActionRowBuilder().addComponents(new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel('Abrir Sonosphere').setURL('https://sonosphere.fm/'),new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel('Configurações e token').setURL('https://sonosphere.fm/settings/applications'),new ButtonBuilder().setStyle(ButtonStyle.Primary).setCustomId('sound:sono:link:'+u).setLabel('Vincular conta')), ...(origin?[new ActionRowBuilder().addComponents(new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel('Conhecer painel Sound').setURL(origin+'/sound'))]:[])]};
  }
  if(sub==='confirmar'){
   await link(g,u,ctx.member?.displayName??ctx.user.globalName??ctx.user.username);
   if(presenceEnabled())void currentSpotify(ctx.guild,u).catch(()=>{});
   const origin=soundOrigin();if(!origin)return plain('Sound ativado! O painel web ainda não tem domínio configurado. Use /sound token ou /sound agora.');
-  const token=await issueToken(g,u,'web');return {...plain('Sound ativado! Abra seu painel privado por até 30 minutos. Não compartilhe o link. Para conectar um aplicativo use /sound token.'),components:[new ActionRowBuilder().addComponents(new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel('Abrir meu painel Sound').setURL(origin+'/sound#'+token))]};
+  const token=await issueToken(g,u,'web');return {...plain('Sound ativado! Abra seu painel privado por até 30 minutos. Não compartilhe o link. Para vincular Spotify pelo navegador use /sound conectar.'),components:[new ActionRowBuilder().addComponents(new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel('Abrir meu painel Sound').setURL(origin+'/sound#'+token))]};
  }
  if(sub==='token'){const origin=soundOrigin();if(!origin)throw Error('O serviço ainda não tem domínio público.');const token=await issueToken(g,u);return {...plain('**SUBSTANCY SOUND • Captura no aparelho**\nInstale o Pano Scrobbler, abra Settings → Scrobble services → Add custom ListenBrainz. Use o servidor abaixo (é nosso protocolo, não exige conta externa). Permita acesso às notificações de mídia e selecione Spotify.\nServidor: '+origin+'\nToken: '+token+'\nNão compartilhe o token. Gerar outro revoga o anterior. /sound revogar revoga todos.'),components:[new ActionRowBuilder().addComponents(new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel('Instalar no Android').setURL('https://play.google.com/store/apps/details?id=com.arn.scrobble'),new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel('Windows / Linux').setURL('https://kawaiidango.github.io/'))]};}
  if(sub==='revogar'){await revoke(g,u);return plain('Tokens do aplicativo e painel revogados. Seu histórico continua salvo.');}
@@ -55,9 +57,9 @@ async function run(ctx,sub,opts={}){
  if(['notificacoes','exibir'].includes(sub)){if(!['sim','nao'].includes(opts.value))throw Error('Selecione sim ou nao.');await preference(g,u,sub==='exibir'?'profile':'notify',opts.value==='sim');return plain('Preferência atualizada.');}
  const model={title:defs[sub]??'Sound',subtitle:row.name+' • '+periodLabel,rows:[]};
  if(sub==='agora'){
-  const saved=await nowPlaying(row);const live=saved?.playing&&saved.source==='app'?null:await currentSpotify(ctx.guild,tid).catch(()=>null);const t=live??saved;if(!t?.name)throw Error(presenceEnabled()?'Nenhuma música recebida ainda. Use /sound token e conecte o coletor no aparelho; a presença do Discord é apenas alternativa.':'O registro automático por presença está desativado; use /sound token.');
+  const sono=await syncSonosphere(row).catch(()=>null);const saved=await nowPlaying(row);const live=sono?.linked?null:saved?.playing&&saved.source==='app'?null:await currentSpotify(ctx.guild,tid).catch(()=>null);const t=sono?.live??live??(sono?.linked&&saved?.playing&&saved.source!=='sonosphere'?{...saved,playing:false}:saved);if(!t?.name)throw Error(sono?.error??'Nenhuma música registrada. Use /sound conectar e vincule uma conta Sonosphere que já esteja recebendo músicas.');
   const [plays,total]=await Promise.all([personalPlays(row,t).catch(()=>null),totalListens(row).catch(()=>null)]);
-  model.kind='now';model.title=t.playing?'Tocando agora':'Última música ouvida';model.subtitle=row.name+' • Substancy Sound';model.rows=[{name:t.name,artist:t.artist,image:t.image,extra:plays!=null?fmt(plays)+' reproduções pessoais':'Reproduções pessoais indisponíveis'}];model.footer=total!=null?'Total: '+fmt(total)+' reproduções':'Histórico Sound';model.note=t.source==='app'?'Recebido do coletor no seu dispositivo.':live?'Atividade Spotify recebida do Discord. O histórico só contabiliza reproduções que atendem ao tempo mínimo observado.':'Última atividade registrada no Sound.';
+  model.kind='now';model.title=t.playing?'Tocando agora':'Última música ouvida';model.subtitle=row.name+' • Substancy Sound';model.rows=[{name:t.name,artist:t.artist,image:t.image,extra:plays!=null?fmt(plays)+' reproduções pessoais':'Reproduções pessoais indisponíveis'}];model.footer=total!=null?'Total: '+fmt(total)+' reproduções':'Histórico Sound';model.note=sono?.error?'Sincronização indisponível: '+sono.error+' • último registro disponível.':t.source==='sonosphere'?'Recebido do Sonosphere. Música atual pode atrasar cerca de um minuto.':t.source==='app'?'Recebido do coletor no seu dispositivo.':live?'Atividade Spotify recebida do Discord. O histórico só contabiliza reproduções que atendem ao tempo mínimo observado.':'Última atividade registrada no Sound.';
  }else if(['artistas','faixas','albuns','mosaico','recibo','replay','discos'].includes(sub)){
   const k=['albuns','mosaico','discos'].includes(sub)?'album':['faixas','recibo'].includes(sub)?'track':'artist';
   model.rows=await top(row,k,sub==='discos'?'total':p,sub==='mosaico'?9:15);
@@ -97,6 +99,23 @@ for(const [key,desc] of Object.entries(defs))data.addSubcommand(s=>{s.setName(ke
  return s;});
 function throttle(g,u){const k=g+':'+u,n=Date.now();if((cooldowns.get(k)??0)>n)throw Error('Aguarde alguns segundos entre consultas.');if(cooldowns.size>=3000)cooldowns.delete(cooldowns.keys().next().value);cooldowns.set(k,n+2500);}
 function error(e){return plain(e?.code?'Não consegui consultar o banco de dados agora.':String(e?.message??'Não consegui concluir.').slice(0,240));}
+export async function handleSoundSonosphere(i){
+ if(!i.guildId||!i.customId.endsWith(':'+i.user.id))return i.reply({...plain('Este painel pertence a outro membro.'),flags:MessageFlags.Ephemeral});
+ if(i.isButton()){
+ const modal=new ModalBuilder().setCustomId('sound:sono:verify:'+i.user.id).setTitle('Vincular Sonosphere');
+ modal.addComponents(new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('token').setLabel('Token Sonosphere (não é armazenado)').setStyle(TextInputStyle.Short).setRequired(true).setMinLength(8).setMaxLength(256)));
+ return i.showModal(modal);
+ }
+ await i.deferReply({flags:MessageFlags.Ephemeral});
+ try{throttle(i.guildId,i.user.id);const verified=await verifySonosphere(i.fields.getTextInputValue('token'));
+ await link(i.guildId,i.user.id,i.member?.displayName??i.user.globalName??i.user.username);
+ await connectSonosphere(i.guildId,i.user.id,verified.name);
+ await stopPresence(i.guildId,i.user.id);
+ const result=await syncSonosphere({guildId:i.guildId,userId:i.user.id},{force:true});
+ const track=result?.live??result?.latest??verified.now??verified.tracks[0];
+ return i.editReply(plain('Perfil verificado: **'+esc(verified.name)+'**. '+(result?.error?'Sincronização: '+result.error:track?'Música encontrada: **'+esc(track.name)+'** — '+esc(track.artist)+'.':'Nenhuma música chegou ao Sonosphere ainda; confira a conexão Spotify no site.')+' Use /sound agora. O token não foi salvo.'));
+ }catch(e){return i.editReply(error(e));}
+}
 export default {name:'sound',aliases:Object.keys(aliases).filter(x=>x!=='sound'),data,
  async execute(i){if(!i.guildId)return i.reply({...plain('Use no servidor.'),flags:MessageFlags.Ephemeral});const sub=i.options.getSubcommand();await i.deferReply({flags:privateSubs.has(sub)?MessageFlags.Ephemeral:undefined});try{throttle(i.guildId,i.user.id);const opts={target:memberSubs.has(sub)?i.options.getUser('membro'):null,period:periodSubs.has(sub)?i.options.getString('periodo'):null,value:['dominador','estilo','notificacoes','exibir','desconectar'].includes(sub)?i.options.getString(sub==='dominador'?'artista':sub==='estilo'?'tema':sub==='desconectar'?'confirmar':'ativar'):null};return await i.editReply(await run(i,sub,opts));}catch(e){return i.editReply(error(e));}},
  async executePrefix(m,args,client,commandName){if(!m.guildId)return;const a=[...args],sub=commandName==='sound'?(Object.hasOwn(defs,a[0])?a.shift():'agora'):(aliases[commandName]??'agora');if(privateSubs.has(sub))return m.reply(plain('Use /sound '+sub+' para proteger sua autorização ou preferência.'));try{throttle(m.guildId,m.author.id);const member=m.mentions.members.first();const period=a.find(v=>Object.hasOwn(periods,v));return await m.reply(await run({guild:m.guild,user:m.author},sub,{target:member?.user,period,value:a.join(' ')}));}catch(e){return m.reply(error(e));}}

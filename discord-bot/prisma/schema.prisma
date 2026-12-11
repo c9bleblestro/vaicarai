@@ -1107,3 +1107,16 @@ model SoundCrownLocal {
  userId String
  @@id([guildId,artistKey])
 }
+
+model SoundSonosphere {
+ guildId String
+ userId String
+ name String
+ nameKey String
+ checkedAt DateTime? @db.Timestamptz(6)
+ status String @default("pending")
+ cursor Int?
+ backfillDone Boolean @default(false)
+ @@id([guildId,userId])
+ @@unique([guildId,nameKey])
+}
