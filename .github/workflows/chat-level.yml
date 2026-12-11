@@ -102,6 +102,9 @@ jobs:
           node --check src/utils/soundCore.js
           node --check src/utils/soundDb.js
           node --check src/utils/soundArt.js
+          node --check src/utils/soundWeb.js
+          node --check src/utils/soundPresence.js
+          node --check src/events/presenceUpdate.js
           node --check src/commands/general/sound.js
           node --test test/sound.test.js
       - name: Test standalone VIP store (catalog, art and atomic purchases)

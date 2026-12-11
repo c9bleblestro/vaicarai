@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {similarity,rankArtist,crowns,streak,releaseCover,verifyToken,mapStats,mapListen} from '../src/utils/soundCore.js';
+import {similarity,rankArtist,crowns,streak,releaseCover,parseListen,parseImport,presenceTrack,qualifyingDuration,spotifyCover} from '../src/utils/soundCore.js';
 import {renderSound,animateSound} from '../src/utils/soundArt.js';
 import command from '../src/commands/general/sound.js';
 const artist=(name,plays)=>({name,plays});
@@ -24,17 +24,19 @@ test('capas só usam UUID do Cover Art Archive',()=>{
  assert.equal(releaseCover('https://evil.example/a.png'),null);
  assert.equal(releaseCover('19e4f6cc-ca0c-4897-8dfc-a36914b7f998'),'https://coverartarchive.org/release/19e4f6cc-ca0c-4897-8dfc-a36914b7f998/front-250');
 });
-test('verificação usa header privado e identidade retornada pelo serviço',async()=>{
- const token='a'.repeat(32);
- const user=await verifyToken(token,async(u,o)=>{assert.equal(u.hostname,'api.listenbrainz.org');assert.equal(u.pathname,'/1/validate-token');assert.equal(u.search,'');assert.equal(o.headers.Authorization,'Token '+token);return new Response(JSON.stringify({valid:true,user_name:'Example'}),{status:200});});
- assert.equal(user,'Example');
- await assert.rejects(verifyToken(token,async()=>new Response(JSON.stringify({valid:false}),{status:200})),/inválido/);
+test('entrada aceita apenas faixa válida e horário realista',()=>{
+ const now=Date.parse('2026-12-11T12:00:00Z');const input={listened_at:now/1000,track_metadata:{track_name:'A',artist_name:'B'}};
+ assert.equal(parseListen(input,{now}).name,'A');assert.equal(parseListen({...input,listened_at:now/1000+200},{now}),null);assert.equal(parseListen({...input,track_metadata:{}},{now}),null);
 });
-test('mapeia estatísticas e histórico oficiais',()=>{
- assert.deepEqual(mapStats([{artist_name:'Example',listen_count:12}], 'artist')[0],{name:'Example',artist:'',plays:12,mbid:null,image:null});
- assert.equal(mapListen({listened_at:123,track_metadata:{track_name:'Track',artist_name:'Artist'}}).name,'Track');
+test('importa Spotify sem contabilizar pulos e reproduções curtas',()=>{
+ const r={ts:'2025-01-01T12:00:00Z',master_metadata_track_name:'A',master_metadata_album_artist_name:'B',ms_played:120000};
+ assert.equal(parseImport(r).source,'import');assert.equal(parseImport({...r,ms_played:1000}),null);assert.equal(parseImport({...r,skipped:true}),null);
 });
-test('23 subcomandos próprios são válidos para registro Discord',()=>{
+test('atividade Spotify usa janela observável e não inventa reprodução',()=>{
+ const now=Date.now(),p={activities:[{name:'Spotify',type:2,details:'Song',state:'Artist',timestamps:{start:new Date(now-10000),end:new Date(now+170000)},assets:{largeImage:'spotify:'+'a'.repeat(40),largeText:'Album'}}]};
+ const t=presenceTrack(p,now);assert.equal(t.name,'Song');assert.equal(qualifyingDuration(t),90000);assert.equal(t.image,spotifyCover('a'.repeat(40)));assert.equal(presenceTrack({activities:[]}),null);
+});
+test('25 subcomandos próprios são válidos para registro Discord',()=>{
  const json=command.data.toJSON();assert.equal(json.name,'sound');assert.ok(json.options.length<=25);
  assert.ok(json.options.some(x=>x.name==='conectar'));assert.ok(json.options.some(x=>x.name==='soulmate'));
  assert.ok(!command.aliases.includes('fm'));assert.ok(!command.aliases.includes('wk'));
@@ -45,4 +47,25 @@ test('renderiza PNGs dinâmicos e GIF com dados reais do modelo, sem rede',async
  assert.equal(a.subarray(0,8).toString('hex'),'89504e470d0a1a0a');assert.ok(!a.equals(b));
  const gif=await animateSound(model,'heart');assert.ok(gif.subarray(0,3).toString()==='GIF');
  for(const kind of ['mosaic','iceberg','receipt','list'])assert.equal((await renderSound({...model,kind,rows:Array.from({length:9},(_,i)=>artist('Artista '+i,100-i))})).subarray(0,8).toString('hex'),'89504e470d0a1a0a');
+});
+
+test('PostgreSQL: opt-in, token, deduplicação, rankings e exclusão',async()=>{
+ if(!process.env.DATABASE_URL)return;
+ const {link,getLink,issueToken,authenticate,saveListens,top,totalListens,unlink,revoke}=await import('../src/utils/soundDb.js');
+ const guild='sound-test-'+Date.now(),user='test-member';
+ try{
+ await link(guild,user,'Sound test');
+ const r=await getLink(guild,user),token=await issueToken(guild,user);
+ assert.equal((await authenticate(token)).userId,user);
+ const t={name:'Faixa',artist:'Artista',album:'Disco',image:null,source:'app',time:Math.floor(Date.now()/1000)-200};
+ assert.equal(await saveListens(r,[t]),1);
+ assert.equal(await saveListens(r,[t]),0);
+ assert.equal(await saveListens(r,[{...t,source:'discord',time:t.time+30}]),0);
+ assert.equal(await totalListens(r),1);
+ assert.equal((await top(r,'artist','total'))[0].plays,1);
+ assert.equal((await top(r,'track','total'))[0].name,'Faixa');
+ assert.equal((await top(r,'album','total'))[0].name,'Disco');
+ await revoke(guild,user);assert.equal(await authenticate(token),null);
+ }finally{await unlink(guild,user);}
+ assert.equal(await getLink(guild,user),null);
 });

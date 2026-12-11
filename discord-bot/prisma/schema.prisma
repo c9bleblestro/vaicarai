@@ -1065,3 +1065,45 @@ model SoundCrown {
   userId String
   @@id([guildId,artistKey])
 }
+
+model SoundAccount {
+ guildId String
+ userId String
+ name String
+ enabled Boolean @default(true)
+ style String @default("graphite")
+ notify Boolean @default(false)
+ profile Boolean @default(false)
+ tokenHash String? @unique
+ webHash String? @unique
+ webExpires DateTime? @db.Timestamptz(6)
+ @@id([guildId,userId])
+}
+model SoundListen {
+ guildId String
+ userId String
+ time Int
+ track String
+ artist String
+ album String @default("")
+ trackKey String
+ artistKey String
+ albumKey String
+ image String?
+ source String
+ @@id([guildId,userId,time,trackKey,artistKey])
+ @@index([guildId,artistKey,userId],map:"SoundListen_artist_idx")
+}
+model SoundNow {
+ guildId String
+ userId String
+ data Json
+ expires DateTime @db.Timestamptz(6)
+ @@id([guildId,userId])
+}
+model SoundCrownLocal {
+ guildId String
+ artistKey String
+ userId String
+ @@id([guildId,artistKey])
+}

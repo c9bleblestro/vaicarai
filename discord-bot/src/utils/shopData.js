@@ -1,3 +1,4 @@
+import {handleSoundHttp} from './soundWeb.js';
 import { createCanvas, loadImage } from '@napi-rs/canvas';
 import { fileURLToPath } from 'url';
 import { dirname, join, resolve, basename } from 'path';
@@ -377,6 +378,7 @@ export function startBannerServer() {
   const root = resolve(BANNERS_DIR);
   const server = createServer(async (request, response) => {
     const requestUrl = request.url ? new URL(request.url, 'http://localhost') : null;
+    if(requestUrl){try{if(await handleSoundHttp(request,response,requestUrl))return;}catch{if(!response.headersSent)response.statusCode=500;response.end('Sound indisponível');return;}}
     if (request.method !== 'GET' || !requestUrl?.pathname.startsWith('/media/banners/')) {
       response.statusCode = 404;
       response.end('Not found');
