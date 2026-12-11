@@ -1,3 +1,4 @@
+import {startIdentityHistoryCleanup} from '../utils/userIdentityHistory.js';
 import {startInstaAwards} from '../utils/instaAwards.js';
 import {startRocksky} from '../utils/soundRocksky.js';
 import { ActivityType, ChannelType, PermissionFlagsBits } from 'discord.js';
@@ -138,6 +139,7 @@ export default {
     startCommunityRadioScheduler(client);
     startSoundScheduler(client);
     startInstaAwards(client);
+    startIdentityHistoryCleanup();
     startRocksky(client);
     startSonosphere(client);
     void startPresence(client).catch(e=>console.warn('[SOUND RPC]',e?.code??e?.name));

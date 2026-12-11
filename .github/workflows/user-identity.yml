@@ -1,0 +1,22 @@
+name: User identity checks
+on:
+  push:
+    branches: [main]
+    paths: ['discord-bot/src/utils/userIdentity*.js','discord-bot/src/events/**','discord-bot/src/commands/general/userinfo.js','discord-bot/test/userIdentity.test.js','.github/workflows/user-identity.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: discord-bot
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-audit --no-fund
+      - run: npx prisma generate
+      - run: node --check src/events/interactionCreate.js && node --check src/events/guildMemberUpdate.js && node --check src/events/userUpdate.js && node --check src/events/ready.js && node --test test/userIdentity.test.js

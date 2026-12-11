@@ -1,3 +1,4 @@
+import {memberIdentityChanges,recordIdentityChanges} from '../utils/userIdentityHistory.js';
 import prisma from '../database/client.js';
 import {
   configuredBoostRoleIds,
@@ -10,6 +11,7 @@ export default {
   once: false,
 
   async execute(oldMember, newMember) {
+    if(!newMember.user.bot)void recordIdentityChanges(newMember.guild.id,newMember.id,memberIdentityChanges(oldMember,newMember)).catch(e=>console.warn('[IDENTITY HISTORY]',e.code??e.name));
     const startedBoosting = !oldMember.premiumSince && !!newMember.premiumSince;
     const stoppedBoosting = !!oldMember.premiumSince && !newMember.premiumSince;
     if (!startedBoosting && !stoppedBoosting) return;
