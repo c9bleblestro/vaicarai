@@ -1,0 +1,23 @@
+name: Substancy Tools checks
+on:
+  push:
+    branches: [main]
+    paths: ['discord-bot/src/utils/tools*.js','discord-bot/scripts/tools-image.py','discord-bot/src/commands/general/tools.js','discord-bot/test/tools.test.js','discord-bot/railpack.json','.github/workflows/substancy-tools.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: discord-bot
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg python3-pil python3-qrcode tesseract-ocr tesseract-ocr-por tesseract-ocr-eng poppler-utils espeak-ng
+      - run: npm install --no-audit --no-fund
+      - run: npx prisma generate
+      - run: node --check src/events/interactionCreate.js && node --test test/tools.test.js

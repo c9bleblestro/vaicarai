@@ -12,7 +12,13 @@
     "python3-venv",
     "git",
     "libstdc++6",
-    "libgomp1"
+    "libgomp1",
+    "python3-pil",
+    "python3-qrcode",
+    "tesseract-ocr",
+    "tesseract-ocr-por",
+    "tesseract-ocr-eng",
+    "poppler-utils"
   ],
   "steps": {
     "build": {
@@ -53,7 +59,13 @@
       "python3",
       "git",
       "libstdc++6",
-      "libgomp1"
+      "libgomp1",
+      "python3-pil",
+      "python3-qrcode",
+      "tesseract-ocr",
+      "tesseract-ocr-por",
+      "tesseract-ocr-eng",
+      "poppler-utils"
     ],
     "startCommand": "npx prisma generate && node scripts/restore-guild-economy.js && node scripts/reconcile-gold-economy.js && node src/index.js"
   }

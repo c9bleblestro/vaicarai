@@ -45,7 +45,7 @@ const CATEGORIES = [
     emoji: '🔧',
     title: '🔧 Utilidades',
     commandNames: [
-      'ajuda', 'ping', 'call', 'musica', 'fm', 'instagram', 'ia', 'quest',
+      'ajuda', 'tools', 'ping', 'call', 'musica', 'fm', 'instagram', 'ia', 'quest',
       'afk', 'avatar', 'banner', 'server-info', 'userinfo', 'reputacao', 'convite',
     ],
   },

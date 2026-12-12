@@ -1,3 +1,4 @@
+import {handleToolsInteraction} from '../commands/general/tools.js';
 import {handleIdentityInteraction} from '../utils/userIdentity.js';
 import {handleSoundSonosphere,handleSoundPanel} from '../commands/general/sound.js';
 import { handleVipStore } from '../utils/vipStoreUI.js';
@@ -652,6 +653,7 @@ export default {
       if (interaction.customId?.startsWith('auto:')) return handleAutomationInteraction(interaction);
       if ((interaction.isButton() || interaction.isModalSubmit() || interaction.isStringSelectMenu()) && interaction.customId?.startsWith('profile_studio:')) return handleProfileStudio(interaction);
       if ((interaction.isButton() || interaction.isModalSubmit() || interaction.isStringSelectMenu() || interaction.isUserSelectMenu()) && interaction.customId.startsWith('fm:')) return handleFmInteraction(interaction);
+      if ((interaction.isButton() || interaction.isStringSelectMenu()) && interaction.customId.startsWith('tools:')) return handleToolsInteraction(interaction);
       if (interaction.isButton() && interaction.customId.startsWith('identity:')) {await handleIdentityInteraction(interaction);return;}
       if (interaction.isButton() && await handleDeathEventInteraction(interaction, client)) return;
       if (interaction.isButton() && interaction.customId.startsWith('foguinho_page:')) {
