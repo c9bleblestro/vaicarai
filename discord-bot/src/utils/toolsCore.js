@@ -56,7 +56,7 @@ export async function withJob(userId,fn){
 }
 export function runProcess(bin,args,{timeout=35000,limit=1024*1024}={}){
  return new Promise((resolve,reject)=>{
-  const p=spawn(bin,args,{stdio:['ignore','pipe','pipe'],shell:false,env:{...process.env,OMP_NUM_THREADS:'1',OPENBLAS_NUM_THREADS:'1',OMP_THREAD_LIMIT:'1'}});
+  const p=spawn(bin,args,{stdio:['ignore','pipe','pipe'],shell:false,env:{PATH:process.env.PATH??'/usr/local/bin:/usr/bin:/bin',LANG:'C.UTF-8',HOME:tmpdir(),OMP_NUM_THREADS:'1',OPENBLAS_NUM_THREADS:'1',OMP_THREAD_LIMIT:'1'}});
   let stdout=[],size=0,stderr='',failed=false;
   const fail=e=>{if(failed)return;failed=true;clearTimeout(timer);p.kill('SIGKILL');reject(e);};
   const timer=setTimeout(()=>fail(Error('Processamento excedeu o tempo permitido.')),timeout);
@@ -91,8 +91,8 @@ export function sniff(b){
  return null;
 }
 const imageTypes=new Set(['png','jpg','webp','gif']),mediaTypes=new Set(['mp4','webm','avi','wav','ogg','mp3','gif']);
-const ff=(input,args,out)=>runProcess('ffmpeg',['-nostdin','-hide_banner','-loglevel','error','-threads','1','-filter_threads','1','-filter_complex_threads','1','-protocol_whitelist','file,pipe','-i',input,...args,'-threads','1','-fs',String(MAX_OUTPUT),'-y',out],{timeout:45000});
-const py=(op,input,out,arg='')=>runProcess('python3',[pythonScript,op,input,out,arg],{timeout:25000});
+const ff=(input,args,out)=>runProcess('ffmpeg',['-nostdin','-hide_banner','-loglevel','error','-threads','1','-filter_threads','1','-filter_complex_threads','1','-max_alloc','67108864','-protocol_whitelist','file,pipe','-format_whitelist','mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,avi,wav,ogg,mp3,gif','-i',input,...args,'-threads','1','-fs',String(MAX_OUTPUT),'-y',out],{timeout:45000});
+const py=(op,input,out,arg='')=>runProcess('/usr/bin/python3',[pythonScript,op,input,out,arg],{timeout:25000});
 const file=async(path,name)=>{const s=await stat(path);if(!s.size||s.size>MAX_OUTPUT)throw Error('Resultado vazio ou maior que 8 MB.');return {buffer:await readFile(path),name};};
 const textResult=text=>({text:String(text)});
 const dim=s=>{if(!/^\d{1,4}x\d{1,4}$/.test(s)||s.split('x').some(x=>+x<1||+x>3000))throw Error('Informe dimensões entre 1 e 3000, exemplo: 800x800.');return s;};
@@ -100,7 +100,7 @@ export async function processMedia(id,attachment,arg='',text=''){
  const dir=await mkdtemp(join(tmpdir(),'substancy-tools-'));
  try{
   let input='',type=null,buffer=null;
-  if(attachment){buffer=await downloadDiscord(attachment.url,attachment.size);type=sniff(buffer);if(!type)throw Error('Formato de arquivo não suportado.');input=join(dir,'input.'+type);await writeFile(input,buffer);}
+  if(attachment){buffer=await downloadDiscord(attachment.url,attachment.size);type=sniff(buffer);if(!type&&id!=='hash')throw Error('Formato de arquivo não suportado.');input=join(dir,'input.'+(type??'bin'));await writeFile(input,buffer);}
   const output=ext=>join(dir,'resultado.'+ext);
   const image=()=>{if(!imageTypes.has(type))throw Error('Anexe uma imagem PNG, JPG, WEBP ou GIF.');};
   const media=()=>{if(!mediaTypes.has(type))throw Error('Anexe um áudio ou vídeo compatível.');};
@@ -113,7 +113,7 @@ export async function processMedia(id,attachment,arg='',text=''){
   if(id==='paginas'){pdf();const page=Number(arg||1);if(!Number.isInteger(page)||page<1||page>1000)throw Error('Informe uma página válida.');await runProcess('pdftoppm',['-f',String(page),'-l',String(page),'-scale-to','1800','-png','-singlefile',input,join(dir,'resultado')]);return file(output('png'),'pagina-'+page+'.png');}
   if(id==='pdftexto'){pdf();const data=await runProcess('pdftotext',['-f','1','-l','30',input,'-']);return textResult(data.toString().trim()||'PDF sem texto selecionável. Use OCR nas páginas.');}
   if(id==='cor'){image();const data=await py(id,input,output('png'));return {colors:JSON.parse(data.toString()),text:'Paleta extraída da imagem.'};}
-  if(id==='metadados'){if(!imageTypes.has(type)&&!mediaTypes.has(type))throw Error('Anexe imagem, vídeo ou áudio.');const data=await runProcess('ffprobe',['-v','error','-protocol_whitelist','file,pipe','-show_entries','format=format_name,duration,size:stream=codec_type,codec_name,width,height,sample_rate','-of','json',input]);const j=JSON.parse(data.toString());return textResult('Formato: '+(j.format?.format_name??type)+'\nTamanho: '+(buffer.length/MB).toFixed(2)+' MB\nDuração: '+(j.format?.duration?Number(j.format.duration).toFixed(2)+' s':'—')+'\n'+(j.streams??[]).map(s=>[s.codec_type,s.codec_name,s.width&&s.height?s.width+'×'+s.height:null,s.sample_rate?s.sample_rate+' Hz':null].filter(Boolean).join(' · ')).join('\n'));}
+  if(id==='metadados'){if(!imageTypes.has(type)&&!mediaTypes.has(type))throw Error('Anexe imagem, vídeo ou áudio.');const data=await runProcess('ffprobe',['-v','error','-max_alloc','67108864','-protocol_whitelist','file,pipe','-format_whitelist','mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,avi,wav,ogg,mp3,gif,png_pipe,jpeg_pipe,webp_pipe,image2','-show_entries','format=format_name,duration,size:stream=codec_type,codec_name,width,height,sample_rate','-of','json',input]);const j=JSON.parse(data.toString());return textResult('Formato: '+(j.format?.format_name??type)+'\nTamanho: '+(buffer.length/MB).toFixed(2)+' MB\nDuração: '+(j.format?.duration?Number(j.format.duration).toFixed(2)+' s':'—')+'\n'+(j.streams??[]).map(s=>[s.codec_type,s.codec_name,s.width&&s.height?s.width+'×'+s.height:null,s.sample_rate?s.sample_rate+' Hz':null].filter(Boolean).join(' · ')).join('\n'));}
   if(id==='gif'){media();await ff(input,['-t','10','-an','-vf','fps=12,scale=480:-2:flags=lanczos,split[a][b];[a]palettegen[p];[b][p]paletteuse','-loop','0'],output('gif'));return file(output('gif'),'animacao.gif');}
   if(id==='audio'){media();await ff(input,['-t','120','-vn','-c:a','libmp3lame','-b:a','96k'],output('mp3'));return file(output('mp3'),'audio.mp3');}
   if(id==='video'||id==='cortar'||(id==='comprimir'&&!imageTypes.has(type))){
@@ -127,7 +127,7 @@ export async function processMedia(id,attachment,arg='',text=''){
   if(['qualidade','recortar'].includes(id))arg=dim(arg||'800x800');
   if(id==='girar'&&!['90','180','270'].includes(arg))throw Error('Escolha 90, 180 ou 270.');
   if(id==='removerfundo'&&arg&&(!/^\d{1,3}$/.test(arg)||+arg>100))throw Error('Tolerância de 0 a 100.');
-  if(id==='converter'&&type==='gif'&&ext==='gif')return {buffer,name:'animacao.gif'};
+  if(id==='converter'&&type==='gif'&&ext==='gif'){if(buffer.length>MAX_OUTPUT)throw Error('GIF excede o limite de 8 MB.');return {buffer,name:'animacao.gif'};}
   await py(id,input,output(ext),arg);return file(output(ext),'imagem.'+ext);
  }finally{await rm(dir,{recursive:true,force:true}).catch(()=>{});}
 }

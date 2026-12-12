@@ -22,3 +22,16 @@ test('Local QR generation and hash',async()=>{
  const qr=await processMedia('qrcode',null,'','https://example.com');assert.equal(sniff(qr.buffer),'png');
  const sha=await processMedia('hash',null,'','abc');assert.equal(sha.text,'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad');
 });
+
+test('Media transforms and PDF generation with mocked Discord attachment',async()=>{
+ const qr=await processMedia('qrcode',null,'','https://example.com');
+ const old=globalThis.fetch;
+ globalThis.fetch=async()=>new Response(qr.buffer,{status:200});
+ const attachment={url:'https://cdn.discordapp.com/attachments/123/456/input.png',size:qr.buffer.length};
+ try{
+  const jpg=await processMedia('converter',attachment,'jpg');assert.equal(sniff(jpg.buffer),'jpg');
+  const sticker=await processMedia('figurinha',attachment);assert.equal(sniff(sticker.buffer),'png');
+  const pdf=await processMedia('pdf',attachment);assert.equal(sniff(pdf.buffer),'pdf');
+  const palette=await processMedia('cor',attachment);assert.ok(palette.colors.length>=1);
+ }finally{globalThis.fetch=old;}
+});

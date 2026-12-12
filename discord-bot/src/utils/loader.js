@@ -22,7 +22,11 @@ function registerCmd(client, cmd) {
   client.commands.set(cmd.data.name, cmd);
   client.prefixCmds.set(cmd.name, cmd);
   if (cmd.aliases) {
-    for (const alias of cmd.aliases) client.prefixCmds.set(alias, cmd);
+    for (const alias of cmd.aliases) {
+      // A central não substitui nomes/aliases de comandos anteriores.
+      if(cmd.name==='tools'&&client.prefixCmds.has(alias))continue;
+      client.prefixCmds.set(alias, cmd);
+    }
   }
 }
 

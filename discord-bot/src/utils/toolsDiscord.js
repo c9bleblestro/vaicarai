@@ -62,7 +62,7 @@ async function translate(input,arg){
 }
 async function transcribe(attachment){
  if(!attachment)throw Error('Anexe o áudio. Use somente arquivos que você pode enviar ao serviço de transcrição.');
- const b=await downloadDiscord(attachment.url,attachment.size,8*1024*1024);
+ if(attachment.size>8*1024*1024)throw Error('Transcrição aceita arquivos de até 8 MB.');
  const audio=await processMedia('audio',attachment);
  const form=new FormData();form.append('file',new Blob([audio.buffer],{type:'audio/mpeg'}),'audio.mp3');form.append('model','whisper-large-v3-turbo');form.append('response_format','json');
  const r=await groq('audio/transcriptions',form);return text(r.text||'Nenhuma fala reconhecida.');
@@ -120,6 +120,7 @@ export function resultPayload(id,result){
   }else if(id==='timestamp')embed.setDescription(value.replace(/código: (<t:\d+:\w>)/g,'código: '+String.fromCharCode(96)+'$1'+String.fromCharCode(96)));
   else embed.setDescription(safe(value));
  }
+ if(id==='converter')embed.addFields({name:'Conversão',value:'Imagens estáticas; GIF de origem mantido quando o formato de saída também é GIF.'});
  if(id==='removerfundo')embed.addFields({name:'Limitação',value:'Remoção por cor de fundo uniforme, não segmentação por IA.'});
  if(['gif','audio','video','comprimir','cortar','transcrever'].includes(id))embed.addFields({name:'Limites',value:'GIF: 10s · vídeo: 60s · áudio: 120s. Arquivos de saída até 8 MB.'});
  return payload;

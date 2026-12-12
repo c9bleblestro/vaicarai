@@ -9,7 +9,7 @@ export function toolsPanel(owner,category=null,tool=null){
  c.addTextDisplayComponents(txt('### SUBSTANCY / UTILIDADES\n## Tools\n'+TOOLS.length+' ferramentas digitais, dentro do Discord.'));
  c.addSeparatorComponents(new SeparatorBuilder());
  if(tool){
-  const t=toolById.get(tool);c.addTextDisplayComponents(txt('### '+t[1]+'\n'+t[3]+'\n**Entrada:** '+t[4]+'\n\nUse /tools executar e selecione **'+tool+'**, ou envie **s '+tool+'** com o arquivo/texto.\n-# No prefixo, use texto | formato para informar os dois parâmetros.')); 
+  const t=toolById.get(tool);c.addTextDisplayComponents(txt('### '+t[1]+'\n'+t[3]+'\n**Entrada:** '+t[4]+'\n\nUse /tools executar e selecione **'+tool+'**, ou envie **s tools '+tool+'** com o arquivo/texto.\n-# No prefixo, use texto | formato para informar os dois parâmetros.')); 
  }else if(category)c.addTextDisplayComponents(txt('### '+category+'\n'+TOOLS.filter(t=>t[2]===category).map(t=>'**'+t[1]+'** — '+t[3]).join('\n')));
  else c.addTextDisplayComponents(txt(categories.map(k=>labels[k]+' **'+k+'** · '+TOOLS.filter(t=>t[2]===k).length+' ferramentas').join('\n')+'\n\n-# Escolha a categoria abaixo para encontrar a ferramenta.'));
  c.addActionRowComponents(new ActionRowBuilder().addComponents(new StringSelectMenuBuilder().setCustomId('tools:category:'+owner).setPlaceholder('Selecionar categoria').addOptions(categories.map(k=>({label:k,value:k,emoji:labels[k],default:k===category})))));
@@ -38,6 +38,7 @@ async function prefixRun(message,id,args){
  if(!input&&referenced&&['traduzir','ocr','markdown','contar','hash'].includes(id))input=referenced.content??'';
  if(id==='salvar'&&!input&&referenced)input=referenced.url;
  if(id==='permissoes'&&message.mentions.users.size)input='';
+ if(['traduzir','transcrever'].includes(id)&&!message.guild)throw Error('Use /tools executar; o conteúdo será enviado ao serviço de IA configurado.');
  const target=message.mentions.users.first();
  const result=await runTool(id,ctx(message),{attachment,input,arg,target});
  const payload=resultPayload(id,result);
