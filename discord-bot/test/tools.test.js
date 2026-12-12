@@ -35,3 +35,36 @@ test('Media transforms and PDF generation with mocked Discord attachment',async(
   const palette=await processMedia('cor',attachment);assert.ok(palette.colors.length>=1);
  }finally{globalThis.fetch=old;}
 });
+
+import {buildToolModal,toolFormSpec,readToolModal} from '../src/utils/toolsForms.js';
+import {handleToolsInteraction} from '../src/commands/general/tools.js';
+
+test('Every tool can be executed from its own panel with no additional command',()=>{
+ const owner='123456789012345678';
+ for(const [id,,category] of TOOLS){
+  const panel=toolsPanel(owner,category,id).components[0].toJSON();
+  assert.ok(panel.components.some(c=>c.components?.some(b=>b.custom_id==='tools:run:'+owner+':'+id)),id);
+  const spec=toolFormSpec(id),modal=buildToolModal(owner,id);
+  if(id==='favoritos'){assert.equal(modal,null);continue;}
+  assert.ok(spec.length>0,id);
+  const data=modal.toJSON();assert.equal(data.custom_id,'tools:submit:'+owner+':'+id);assert.ok(data.components.length<=5);
+  if(spec.some(f=>f.type==='file'))assert.ok(data.components.some(c=>c.component.type===19),id);
+ }
+});
+test('Uploaded files, text, format and user resolve from modal fields',()=>{
+ const file={url:'https://cdn.discordapp.com/attachments/1/2/image.png',size:20};
+ const fields={getUploadedFiles:()=>({first:()=>file}),getStringSelectValues:()=>['webp'],getTextInputValue:key=>key==='texto2'?'novo':'antigo',getSelectedUsers:()=>({first:()=>({id:'123'})})};
+ assert.deepEqual(readToolModal('converter',fields),{attachment:file,input:'',arg:'webp',target:null});
+ assert.equal(readToolModal('comparar',fields).input,'antigo|||novo');
+ assert.equal(readToolModal('permissoes',fields).target.id,'123');
+});
+test('Panel run opens modal, submit executes, and foreign users cannot use controls',async()=>{
+ const owner='123456789012345678';
+ const calls=[];
+ const common={customId:'tools:run:'+owner+':calcular',user:{id:owner},isButton:()=>true,isModalSubmit:()=>false,showModal:async m=>calls.push(m.toJSON()),reply:async p=>calls.push(p)};
+ await handleToolsInteraction(common);assert.equal(calls[0].custom_id,'tools:submit:'+owner+':calcular');
+ await handleToolsInteraction({...common,user:{id:'other'}});assert.equal(calls[1].flags,64);
+ await handleToolsInteraction({...common,customId:'tools:submit:'+owner+':calcular',isButton:()=>false,isModalSubmit:()=>true,fields:{getTextInputValue:()=>'(10+2)*3'},deferReply:async p=>calls.push(p),editReply:async p=>calls.push(p)});
+ assert.equal(calls.at(-1).embeds[0].toJSON().description,'36');
+ assert.equal(calls.at(-1).components[0].toJSON().components.length,2);
+});

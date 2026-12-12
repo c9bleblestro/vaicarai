@@ -44,7 +44,7 @@ async function favorites(id,ctx,input){
   await tx.$executeRawUnsafe('INSERT INTO "ToolsFavorite" ("userId","guildId","channelId","messageId") VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING',ctx.user.id,guildId,channelId,messageId);
   await tx.$executeRawUnsafe('DELETE FROM "ToolsFavorite" WHERE "userId"=$1 AND ("guildId","channelId","messageId") IN (SELECT "guildId","channelId","messageId" FROM "ToolsFavorite" WHERE "userId"=$1 ORDER BY "createdAt" DESC OFFSET 50)',ctx.user.id);
  });
- return text('Mensagem salva na sua coleção privada. Use /tools executar ferramenta:favoritos.');
+ return text('Mensagem salva na sua coleção privada. Consulte a ferramenta Favoritos no painel.');
 }
 async function groq(path,body){
  const key=process.env.GROQ_API_KEY?.trim();if(!key)throw Error('Serviço de IA não configurado neste bot.');

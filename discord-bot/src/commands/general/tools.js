@@ -1,6 +1,7 @@
 import {SlashCommandBuilder,ContainerBuilder,TextDisplayBuilder,SeparatorBuilder,ActionRowBuilder,StringSelectMenuBuilder,ButtonBuilder,ButtonStyle,MessageFlags} from 'discord.js';
 import {TOOLS,toolById} from '../../utils/toolsCore.js';
 import {runTool,resultPayload,isPrivateTool} from '../../utils/toolsDiscord.js';
+import {buildToolModal,readToolModal,toolFormSpec} from '../../utils/toolsForms.js';
 const categories=[...new Set(TOOLS.map(t=>t[2]))];
 const labels={Imagem:'🖼️',Vídeo:'🎬',Áudio:'🎧',Design:'🎨',Documentos:'📄',Texto:'✏️',Discord:'💬',Segurança:'🛡️'};
 const txt=s=>new TextDisplayBuilder().setContent(s);
@@ -9,22 +10,50 @@ export function toolsPanel(owner,category=null,tool=null){
  c.addTextDisplayComponents(txt('### SUBSTANCY / UTILIDADES\n## Tools\n'+TOOLS.length+' ferramentas digitais, dentro do Discord.'));
  c.addSeparatorComponents(new SeparatorBuilder());
  if(tool){
-  const t=toolById.get(tool);c.addTextDisplayComponents(txt('### '+t[1]+'\n'+t[3]+'\n**Entrada:** '+t[4]+'\n\nUse /tools executar e selecione **'+tool+'**, ou envie **s tools '+tool+'** com o arquivo/texto.\n-# No prefixo, use texto | formato para informar os dois parâmetros.')); 
+  const t=toolById.get(tool);c.addTextDisplayComponents(txt('### '+t[1]+'\n'+t[3]+'\n\n'+(toolFormSpec(tool).length?'Abra o formulário para preencher os dados e anexar o arquivo, quando necessário.':'Execute diretamente para consultar suas mensagens salvas.')+'\n-# '+(isPrivateTool(tool)?'Resultado privado.':'O resultado aparecerá neste canal.')+' Nenhum outro comando necessário.')); 
  }else if(category)c.addTextDisplayComponents(txt('### '+category+'\n'+TOOLS.filter(t=>t[2]===category).map(t=>'**'+t[1]+'** — '+t[3]).join('\n')));
  else c.addTextDisplayComponents(txt(categories.map(k=>labels[k]+' **'+k+'** · '+TOOLS.filter(t=>t[2]===k).length+' ferramentas').join('\n')+'\n\n-# Escolha a categoria abaixo para encontrar a ferramenta.'));
  c.addActionRowComponents(new ActionRowBuilder().addComponents(new StringSelectMenuBuilder().setCustomId('tools:category:'+owner).setPlaceholder('Selecionar categoria').addOptions(categories.map(k=>({label:k,value:k,emoji:labels[k],default:k===category})))));
  if(category)c.addActionRowComponents(new ActionRowBuilder().addComponents(new StringSelectMenuBuilder().setCustomId('tools:tool:'+owner).setPlaceholder('Selecionar ferramenta').addOptions(TOOLS.filter(t=>t[2]===category).map(t=>({label:t[1],value:t[0],description:t[3].slice(0,100),default:tool===t[0]})))));
- if(category)c.addActionRowComponents(new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('tools:home:'+owner).setLabel('Voltar').setStyle(ButtonStyle.Secondary)));
+ if(category){
+  const controls=new ActionRowBuilder();
+  if(tool)controls.addComponents(new ButtonBuilder().setCustomId('tools:run:'+owner+':'+tool).setLabel(toolFormSpec(tool).length?'Abrir ferramenta':'Consultar favoritos').setEmoji('▶️').setStyle(ButtonStyle.Primary));
+  controls.addComponents(new ButtonBuilder().setCustomId('tools:home:'+owner).setLabel('Voltar').setStyle(ButtonStyle.Secondary));
+  c.addActionRowComponents(controls);
+ }
  c.addSeparatorComponents(new SeparatorBuilder());
  c.addTextDisplayComponents(txt('-# Anexos até 20 MB • limite de processamento • IA externa somente em tradução e transcrição.'));
  return {components:[c],flags:MessageFlags.IsComponentsV2,allowedMentions:{parse:[]}};
 }
+function resultControls(owner,id){
+ return new ActionRowBuilder().addComponents(
+  new ButtonBuilder().setCustomId('tools:run:'+owner+':'+id).setLabel('Usar novamente').setStyle(ButtonStyle.Primary),
+  new ButtonBuilder().setCustomId('tools:new:'+owner).setLabel('Outras ferramentas').setStyle(ButtonStyle.Secondary));
+}
+async function executeFromPanel(i,id,data){
+ // Reply instead of updating the original V2 panel: it remains available, and results support files/embeds.
+ await i.deferReply(isPrivateTool(id)?{flags:MessageFlags.Ephemeral}:{});
+ try{
+  const result=await runTool(id,ctx(i),data);
+  return await i.editReply({...resultPayload(id,result),components:[resultControls(i.user.id,id)]});
+ }catch(e){return i.editReply({...failure(e),components:[resultControls(i.user.id,id)]});}
+}
 export async function handleToolsInteraction(i){
- const [,action,owner]=i.customId.split(':');
- if(i.user.id!==owner)return i.reply({content:'Abra seu próprio painel com /tools.',flags:MessageFlags.Ephemeral});
- if(action==='home')return i.update(toolsPanel(owner));
- if(action==='category'&&categories.includes(i.values[0]))return i.update(toolsPanel(owner,i.values[0]));
- if(action==='tool'&&toolById.has(i.values[0]))return i.update(toolsPanel(owner,toolById.get(i.values[0])[2],i.values[0]));
+ const [,action,owner,id]=i.customId.split(':');
+ if(i.user.id!==owner)return i.reply({content:'Abra seu próprio painel com /tools painel.',flags:MessageFlags.Ephemeral});
+ if(action==='new'&&i.isButton())return i.reply(toolsPanel(owner));
+ if(action==='home'&&i.isButton())return i.update(toolsPanel(owner));
+ if(action==='category'&&i.isStringSelectMenu()&&categories.includes(i.values[0]))return i.update(toolsPanel(owner,i.values[0]));
+ if(action==='tool'&&i.isStringSelectMenu()&&toolById.has(i.values[0]))return i.update(toolsPanel(owner,toolById.get(i.values[0])[2],i.values[0]));
+ if(action==='run'&&i.isButton()&&toolById.has(id)){
+  const modal=buildToolModal(owner,id);
+  return modal?i.showModal(modal):executeFromPanel(i,id,{});
+ }
+ if(action==='submit'&&i.isModalSubmit()&&toolById.has(id)&&toolFormSpec(id).length){
+  let data;
+  try{data=readToolModal(id,i.fields);}catch(e){return i.reply({...failure(e),flags:MessageFlags.Ephemeral,components:[resultControls(owner,id)]});}
+  return executeFromPanel(i,id,data);
+ }
  return i.reply({content:'Seleção inválida.',flags:MessageFlags.Ephemeral});
 }
 function ctx(source){return {user:source.user??source.author,guild:source.guild,client:source.client,channel:source.channel};}
