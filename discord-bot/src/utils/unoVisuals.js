@@ -11,8 +11,7 @@ const SOURCE_HEIGHT = 1024;
 const CARD_WIDTH = 320;
 const CARD_HEIGHT = 512;
 const CARD_BOUNDS = { left: 28, top: 40, right: 612, bottom: 988 };
-const sourceImage = loadImage(readFileSync(SOURCE_PATH));
-const templateLayers = buildTemplateLayers();
+
 const cache = new Map();
 
 const COLORS = Object.freeze({
@@ -110,7 +109,7 @@ function estimateCardGreen(data) {
 }
 
 async function buildTemplateLayers() {
-  const image = await sourceImage;
+  const image = await loadImage(readFileSync(SOURCE_PATH));
   const canvas = createCanvas(SOURCE_WIDTH, SOURCE_HEIGHT);
   const ctx = canvas.getContext('2d');
   ctx.drawImage(image, 0, 0, SOURCE_WIDTH, SOURCE_HEIGHT);
@@ -281,23 +280,23 @@ function repairCenterContour(ctx) {
 export async function generateUnoCard(card) {
   const key = `${card.color}:${card.kind}:${card.value ?? ''}`;
   if (cache.has(key)) return cache.get(key);
-
   const canvas = createCanvas(CARD_WIDTH, CARD_HEIGHT);
   const ctx = canvas.getContext('2d');
-  const { base, arc } = await templateLayers;
-  ctx.drawImage(base, 0, 0, CARD_WIDTH, CARD_HEIGHT);
-  colorize(ctx, COLORS[card.color] ?? COLORS.wild);
-
-  const centerSize = card.kind === 'number' ? 108 : 84;
-  drawGlyph(ctx, card, 172, 268, centerSize);
-  drawGlyph(ctx, card, 64, 68, card.kind === 'number' ? 46 : 38);
-  drawGlyph(ctx, card, 255, 447, card.kind === 'number' ? 46 : 38, Math.PI);
-  ctx.drawImage(arc, 0, 0, CARD_WIDTH, CARD_HEIGHT);
-  repairCenterContour(ctx);
-
-  const buffer = canvas.toBuffer('image/png');
-  cache.set(key, buffer);
-  return buffer;
+  const color = COLORS[card.color] ?? COLORS.wild;
+  box(ctx,2,2,316,508,27,'#f8f6ef');
+  box(ctx,12,12,296,488,21,'#111318');
+  const gradient=ctx.createLinearGradient(0,0,320,512);
+  gradient.addColorStop(0,color);gradient.addColorStop(1,card.color==='wild'?'#101218':color);
+  box(ctx,19,19,282,474,16,gradient);
+  ctx.save();ctx.translate(160,256);ctx.rotate(.48);
+  ctx.fillStyle='#101318';ctx.beginPath();ctx.ellipse(0,0,101,177,0,0,Math.PI*2);ctx.fill();
+  ctx.strokeStyle='#ffffffb0';ctx.lineWidth=4;ctx.stroke();ctx.restore();
+  drawGlyph(ctx,card,160,250,card.kind==='number'?125:94);
+  drawGlyph(ctx,card,54,61,42);
+  drawGlyph(ctx,card,266,451,42,Math.PI);
+  const labels={skip:'PULAR',reverse:'INVERTER',draw2:'COMPRAR 2',wild:'CORINGA',wild4:'COMPRAR 4'};
+  if(labels[card.kind])txt(ctx,labels[card.kind],160,355,17,'#fff',true,'center');
+  const buffer=canvas.toBuffer('image/png');cache.set(key,buffer);return buffer;
 }
 
 export function unoColorValue(color) {
