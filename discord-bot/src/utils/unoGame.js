@@ -181,6 +181,8 @@ function createGame(ctx) {
     turnVersion: 0,
     updatedAt: Date.now(),
     notice: '',
+    unoPending: null,
+    unoCalled: new Set(),
   };
   games.set(game.id, game);
   scheduleExpiry(game);
@@ -199,9 +201,9 @@ function v2Notice(text, ephemeral = true) {
 
 function lobbyPayload(game) {
   const playerLines = game.players.map((player, index) =>
-    `${index === 0 ? '👑' : '🎴'} ${index + 1}. ${playerName(player)}`).join('\n');
+    `**${index + 1}.** ${playerName(player)}${player.id === game.hostId ? ' · anfitrião' : ''}`).join('\n');
   const container = new ContainerBuilder()
-    .addTextDisplayComponents(new TextDisplayBuilder().setContent('## 🎴 SUBSTANCY • UNO\n-# Mesa multiplayer · 2 a 10 jogadores'))
+    .addTextDisplayComponents(new TextDisplayBuilder().setContent('## UNO | Substancy\n-# Mesa multiplayer · 2 a 10 jogadores'))
     .addSeparatorComponents(new SeparatorBuilder())
     .addTextDisplayComponents(new TextDisplayBuilder().setContent(
       `**Sala de espera**\nCriada por **${playerName(game.players[0])}**\n\n` +
@@ -266,21 +268,21 @@ function boardText(game, notice = '') {
   const top = game.discard.at(-1);
   const turn = currentPlayer(game);
   const counts = game.players.map(player =>
-    `${playerName(player)} **${player.hand.length}**`).join('  ·  ');
+    `${player.id === turn.id ? '▶ ' : ''}${playerName(player)} **${player.hand.length}**${game.unoCalled.has(player.id) && player.hand.length === 1 ? ' · UNO!' : ''}`).join('  ·  ');
   const direction = game.direction === 1 ? 'horário' : 'anti-horário';
   const pending = game.pendingWild
     ? '\n🌈 O jogador atual está escolhendo a próxima cor.'
     : '';
 
   return [
-    `## 🎴 UNO TCG`,
+    `## UNO | Mesa ao vivo`,
     `**Carta na mesa:** ${cardLabel(top)}`,
     `**Cor ativa:** ${UNO_COLORS[game.activeColor]?.emoji ?? '⚫'} ${UNO_COLORS[game.activeColor]?.label ?? 'Preta'}`,
     `**Vez:** ${playerName(turn)}  ·  sentido ${direction}`,
     '',
     `**Mãos dos jogadores**\n${counts}`,
     '',
-    notice || game.notice || `Clique em **Minha mão** para jogar quando for sua vez.${pending}`,
+    (notice || game.notice || 'Abra Minha mão para jogar.') + pending,
   ].join('\n');
 }
 
@@ -315,6 +317,7 @@ async function boardPayload(game, notice = '') {
           .setLabel('UNO!')
           .setEmoji('📣')
           .setStyle(ButtonStyle.Secondary),
+        new ButtonBuilder().setCustomId(`uno_catch:${game.id}`).setLabel('Cobrar UNO').setStyle(ButtonStyle.Secondary).setDisabled(!game.unoPending),
         new ButtonBuilder()
           .setCustomId(`uno_rules:${game.id}`)
           .setLabel('Regras')
@@ -349,8 +352,8 @@ async function winnerPayload(game, winner, card) {
   };
 }
 
-function handOptions(game, player) {
-  const options = playableCards(game, player).filter(card=>!game.drawnCardId||card.id===game.drawnCardId).slice(0, 24).map(card =>
+function handOptions(game, player, page = 0) {
+  const options = playableCards(game, player).filter(card=>!game.drawnCardId||card.id===game.drawnCardId).slice(page * 24, page * 24 + 24).map(card =>
     new StringSelectMenuOptionBuilder()
       .setLabel(cardLabel(card).slice(0, 100))
       .setDescription(cardDescription(card).slice(0, 100))
@@ -364,13 +367,15 @@ function handOptions(game, player) {
   return options.slice(0, 25);
 }
 
-async function handPayload(game, player, notice = '') {
+async function handPayload(game, player, notice = '', page = 0) {
   const isTurn = game.status === 'playing'
     && !game.pendingWild
     && currentPlayer(game)?.id === player.id;
   const hand = player.hand ?? [];
+  const eligible = isTurn ? playableCards(game, player).filter(c => !game.drawnCardId || c.id === game.drawnCardId) : [];
+  const ordered = [...hand].sort((a,b)=>Number(eligible.includes(b))-Number(eligible.includes(a)));
   const cards = hand.length
-    ? hand.map(card => `• ${cardLabel(card)}`).join('\n').slice(0,2600)
+    ? ordered.map(card => `${eligible.includes(card) ? '▶' : '·'} ${cardLabel(card)}`).join('\n').slice(0,2600)
     : 'Sem cartas';
   const container = new ContainerBuilder()
     .setAccentColor(unoColorValue(game.activeColor ?? 'wild'))
@@ -384,14 +389,18 @@ async function handPayload(game, player, notice = '') {
 
   const filename=`uno-private-${game.id}-${game.turnVersion}-${Date.now()}.png`;
   let files=[];
-  try{const image=await generateUnoHand(hand);container.addMediaGalleryComponents(new MediaGalleryBuilder().addItems(new MediaGalleryItemBuilder().setURL(`attachment://${filename}`)));files=[new AttachmentBuilder(image,{name:filename})];}catch(error){console.warn('[UNO] Private art:',error?.message??error);}
+  try{const image=await generateUnoHand(ordered, new Set(eligible.map(c=>c.id)));container.addMediaGalleryComponents(new MediaGalleryBuilder().addItems(new MediaGalleryItemBuilder().setURL(`attachment://${filename}`)));files=[new AttachmentBuilder(image,{name:filename})];}catch(error){console.warn('[UNO] Private art:',error?.message??error);}
   const components = [container];
   if (isTurn) {
     components.push(new ActionRowBuilder().addComponents(
       new StringSelectMenuBuilder()
         .setCustomId(`uno_hand:${game.id}:${game.turnVersion}`)
         .setPlaceholder('Escolha uma carta para jogar')
-        .addOptions(handOptions(game, player)),
+        .addOptions(handOptions(game, player, page)),
+    ));
+    if (eligible.length > 24) components.push(new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setCustomId(`uno_page:${game.id}:${game.turnVersion}:${Math.max(0,page-1)}`).setLabel('Anterior').setStyle(ButtonStyle.Secondary).setDisabled(page===0),
+      new ButtonBuilder().setCustomId(`uno_page:${game.id}:${game.turnVersion}:${page+1}`).setLabel('Próxima').setStyle(ButtonStyle.Secondary).setDisabled((page+1)*24>=eligible.length)
     ));
   } else {
     container.addTextDisplayComponents(new TextDisplayBuilder().setContent(
@@ -440,7 +449,7 @@ function rulesPayload() {
       '• **+2** faz o próximo jogador comprar 2 e perder a vez.\n' +
       '• **Coringa** permite escolher a próxima cor.\n' +
       '• **Coringa +4** só pode ser jogado sem nenhuma carta da cor ativa.\n' +
-      '• Quando ficar com uma carta, clique em **UNO!**. O primeiro a zerar a mão vence.',
+      '• Ao ficar com uma carta, clique em **UNO!** antes da próxima jogada. Outro participante pode cobrar e fazer você comprar 2 cartas. O primeiro a zerar a mão vence.',
     ));
   return {
     components: [container],
@@ -453,6 +462,11 @@ function finishGame(game, winner) {
   game.winner = winner;
   touch(game);
   games.delete(game.id);
+}
+
+function markUno(game, player) {
+  game.unoCalled.delete(player.id);
+  game.unoPending = player.hand.length === 1 ? player.id : null;
 }
 
 function advanceAfterCard(game, card) {
@@ -488,6 +502,7 @@ function applyCard(game, player, card, chosenColor = null) {
     return { winner: player, card };
   }
   advanceAfterCard(game, card);
+  markUno(game, player);
   touch(game);
   return { card };
 }
@@ -534,7 +549,7 @@ export async function startUno(ctx, send) {
 }
 
 export async function handleUnoInteraction(interaction) {
-  const [action, id, version] = interaction.customId.split(':');
+  const [action, id, version, pageValue] = interaction.customId.split(':');
   const game = gameForInteraction(interaction, id);
   if (!game) return interaction.reply(v2Notice('❌ Esta mesa de UNO não está mais ativa.'));
 
@@ -586,6 +601,20 @@ export async function handleUnoInteraction(interaction) {
   if (game.status !== 'playing') return interaction.reply(v2Notice('❌ Esta partida já terminou.'));
   if (!player) return interaction.reply(v2Notice('❌ Você não participa desta partida.'));
 
+  if (action === 'uno_page') {
+    if (version !== String(game.turnVersion) || currentPlayer(game).id !== userId || game.pendingWild) return interaction.reply(v2Notice('Abra Minha mão novamente.'));
+    const page = Number(pageValue);
+    if (!Number.isInteger(page) || page < 0 || page * 24 >= playableCards(game, player).length) return interaction.reply(v2Notice('Página inválida.'));
+    return interaction.update(await handPayload(game, player, '', page));
+  }
+
+  if (action === 'uno_catch') {
+    const target = game.players.find(p=>p.id===game.unoPending);
+    if (!target || target.id===userId || target.hand.length!==1) return interaction.reply(v2Notice('Nenhum outro jogador pode ser cobrado agora.'));
+    game.unoPending=null; drawMany(game,target,2); game.turnVersion++; touch(game);
+    return interaction.update(await boardPayload(game, `${playerName(target)} esqueceu UNO e comprou 2 cartas.`));
+  }
+
   if (action === 'uno_hand') {
     if (interaction.isButton()) return interaction.reply(game.pendingWild?.playerId===userId?colorPayload(game):await handPayload(game, player));
     if(version!==String(game.turnVersion))return interaction.reply(v2Notice('Esta mão está desatualizada. Abra Minha mão novamente.'));
@@ -604,6 +633,7 @@ export async function handleUnoInteraction(interaction) {
     }
     if (selected === 'draw') {
       if(game.drawnCardId)return interaction.reply(v2Notice('Você já comprou neste turno. Jogue a carta comprada ou passe.'));
+      game.unoPending=null; game.unoCalled.delete(player.id);
       const card = drawOne(game);
       if (card) player.hand.push(card);
       const canPlay = card && canPlayCard(card, game, player);
@@ -634,6 +664,7 @@ export async function handleUnoInteraction(interaction) {
     if (!canPlayCard(card, game, player)) return interaction.reply(v2Notice('❌ Essa carta não combina com a mesa.'));
 
     if (card.color === 'wild') {
+      game.unoPending=null;
       player.hand.splice(player.hand.findIndex(candidate => candidate.id === card.id), 1);
       game.discard.push(card);
       game.pendingWild = { playerId: player.id, cardId: card.id };
@@ -680,6 +711,7 @@ export async function handleUnoInteraction(interaction) {
     }
 
     advanceAfterCard(game, card);
+    markUno(game, player);
     touch(game);
     const notice = `🌈 ${playerName(player)} escolheu ${UNO_COLORS[chosenColor].emoji} **${UNO_COLORS[chosenColor].label}**.`;
     await interaction.update(await handPayload(game, player, notice));
@@ -691,6 +723,9 @@ export async function handleUnoInteraction(interaction) {
     if (player.hand.length !== 1) {
       return interaction.reply(v2Notice('📣 O botão UNO só pode ser usado com uma carta na mão.'));
     }
+    if(game.unoCalled.has(userId)) return interaction.reply(v2Notice('Você já anunciou UNO.'));
+    game.unoCalled.add(userId);
+    if(game.unoPending===userId) game.unoPending=null;
     game.notice = `📣 **${playerName(player)}** gritou UNO!`;
     touch(game);
     return interaction.update(await boardPayload(game));
