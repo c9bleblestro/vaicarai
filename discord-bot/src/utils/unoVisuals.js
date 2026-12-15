@@ -1,17 +1,7 @@
 import { createCanvas, loadImage } from '@napi-rs/canvas';
-import {scene,table,box,txt,ellipse,avatar,cardBack,png} from './gameArt.js';
-import { readFileSync } from 'fs';
-import { dirname, join } from 'path';
-import { fileURLToPath } from 'url';
-
-const __dirname = dirname(fileURLToPath(import.meta.url));
-const SOURCE_PATH = join(__dirname, '../assets/uno/template-green-10.jpg');
-const SOURCE_WIDTH = 640;
-const SOURCE_HEIGHT = 1024;
+import {scene,box,txt,ellipse,avatar,cardBack,png} from './gameArt.js';
 const CARD_WIDTH = 320;
 const CARD_HEIGHT = 512;
-const CARD_BOUNDS = { left: 28, top: 40, right: 612, bottom: 988 };
-
 const cache = new Map();
 
 const COLORS = Object.freeze({
@@ -29,163 +19,6 @@ const COLOR_VALUES = Object.freeze({
   blue: 0x1684d8,
   wild: 0x242529,
 });
-
-const NUMBER_MASKS = [
-  { left: 36, top: 58, right: 208, bottom: 208 },
-  { left: 76, top: 300, right: 570, bottom: 730 },
-  { left: 430, top: 790, right: 620, bottom: 970 },
-];
-
-function isWhite(r, g, b) {
-  return r > 178 && g > 178 && b > 178;
-}
-
-function isGreen(r, g, b) {
-  return g > r * 1.15 && g > b * 1.08 && g > 55;
-}
-
-function insideMask(x, y) {
-  return NUMBER_MASKS.some(mask =>
-    x >= mask.left && x <= mask.right && y >= mask.top && y <= mask.bottom);
-}
-
-function connectedWhitePixels(data) {
-  const total = SOURCE_WIDTH * SOURCE_HEIGHT;
-  const connected = new Uint8Array(total);
-  const queue = new Int32Array(total);
-  let head = 0;
-  let tail = 0;
-
-  const enqueue = (index) => {
-    if (connected[index]) return;
-    const offset = index * 4;
-    if (!isWhite(data[offset], data[offset + 1], data[offset + 2])) return;
-    connected[index] = 1;
-    queue[tail++] = index;
-  };
-
-  for (let x = 0; x < SOURCE_WIDTH; x += 1) {
-    enqueue(x);
-    enqueue((SOURCE_HEIGHT - 1) * SOURCE_WIDTH + x);
-  }
-  for (let y = 0; y < SOURCE_HEIGHT; y += 1) {
-    enqueue(y * SOURCE_WIDTH);
-    enqueue(y * SOURCE_WIDTH + SOURCE_WIDTH - 1);
-  }
-
-  while (head < tail) {
-    const index = queue[head++];
-    const x = index % SOURCE_WIDTH;
-    const y = Math.floor(index / SOURCE_WIDTH);
-    if (x > 0) enqueue(index - 1);
-    if (x + 1 < SOURCE_WIDTH) enqueue(index + 1);
-    if (y > 0) enqueue(index - SOURCE_WIDTH);
-    if (y + 1 < SOURCE_HEIGHT) enqueue(index + SOURCE_WIDTH);
-  }
-  return connected;
-}
-
-function estimateCardGreen(data) {
-  let red = 0;
-  let green = 0;
-  let blue = 0;
-  let count = 0;
-
-  for (let y = 0; y < SOURCE_HEIGHT; y += 4) {
-    for (let x = 0; x < SOURCE_WIDTH; x += 4) {
-      if (insideMask(x, y)) continue;
-      const offset = (y * SOURCE_WIDTH + x) * 4;
-      if (!isGreen(data[offset], data[offset + 1], data[offset + 2])) continue;
-      red += data[offset];
-      green += data[offset + 1];
-      blue += data[offset + 2];
-      count += 1;
-    }
-  }
-
-  return count
-    ? [Math.round(red / count), Math.round(green / count), Math.round(blue / count)]
-    : [31, 165, 79];
-}
-
-async function buildTemplateLayers() {
-  const image = await loadImage(readFileSync(SOURCE_PATH));
-  const canvas = createCanvas(SOURCE_WIDTH, SOURCE_HEIGHT);
-  const ctx = canvas.getContext('2d');
-  ctx.drawImage(image, 0, 0, SOURCE_WIDTH, SOURCE_HEIGHT);
-
-  const imageData = ctx.getImageData(0, 0, SOURCE_WIDTH, SOURCE_HEIGHT);
-  const data = imageData.data;
-  const connectedWhite = connectedWhitePixels(data);
-  const cardGreen = estimateCardGreen(data);
-
-  for (let y = 0; y < SOURCE_HEIGHT; y += 1) {
-    for (let x = 0; x < SOURCE_WIDTH; x += 1) {
-      if (!insideMask(x, y)) continue;
-      const pixel = y * SOURCE_WIDTH + x;
-      const offset = pixel * 4;
-      const r = data[offset];
-      const g = data[offset + 1];
-      const b = data[offset + 2];
-      if (isGreen(r, g, b) || connectedWhite[pixel]) continue;
-      data[offset] = cardGreen[0];
-      data[offset + 1] = cardGreen[1];
-      data[offset + 2] = cardGreen[2];
-    }
-  }
-
-  ctx.putImageData(imageData, 0, 0);
-  const scaled = createCanvas(CARD_WIDTH, CARD_HEIGHT);
-  scaled.getContext('2d').drawImage(canvas, 0, 0, CARD_WIDTH, CARD_HEIGHT);
-
-  const arcCanvas = createCanvas(SOURCE_WIDTH, SOURCE_HEIGHT);
-  const arcCtx = arcCanvas.getContext('2d');
-  const arcData = arcCtx.createImageData(SOURCE_WIDTH, SOURCE_HEIGHT);
-  for (let y = CARD_BOUNDS.top; y <= CARD_BOUNDS.bottom; y += 1) {
-    for (let x = CARD_BOUNDS.left; x <= CARD_BOUNDS.right; x += 1) {
-      const pixel = y * SOURCE_WIDTH + x;
-      if (!connectedWhite[pixel]) continue;
-      const sourceOffset = pixel * 4;
-      const targetOffset = sourceOffset;
-      arcData.data[targetOffset] = data[sourceOffset];
-      arcData.data[targetOffset + 1] = data[sourceOffset + 1];
-      arcData.data[targetOffset + 2] = data[sourceOffset + 2];
-      arcData.data[targetOffset + 3] = 255;
-    }
-  }
-  arcCtx.putImageData(arcData, 0, 0);
-  const scaledArc = createCanvas(CARD_WIDTH, CARD_HEIGHT);
-  scaledArc.getContext('2d').drawImage(arcCanvas, 0, 0, CARD_WIDTH, CARD_HEIGHT);
-
-  return { base: scaled, arc: scaledArc };
-}
-
-function hexRgb(hex) {
-  const value = hex.slice(1);
-  return {
-    r: parseInt(value.slice(0, 2), 16),
-    g: parseInt(value.slice(2, 4), 16),
-    b: parseInt(value.slice(4, 6), 16),
-  };
-}
-
-function colorize(ctx, color) {
-  const image = ctx.getImageData(0, 0, CARD_WIDTH, CARD_HEIGHT);
-  const data = image.data;
-  const target = hexRgb(color);
-
-  for (let index = 0; index < data.length; index += 4) {
-    const r = data[index];
-    const g = data[index + 1];
-    const b = data[index + 2];
-    if (!isGreen(r, g, b)) continue;
-    const brightness = 0.72 + (g / 255) * 0.28;
-    data[index] = Math.min(255, Math.round(target.r * brightness));
-    data[index + 1] = Math.min(255, Math.round(target.g * brightness));
-    data[index + 2] = Math.min(255, Math.round(target.b * brightness));
-  }
-  ctx.putImageData(image, 0, 0);
-}
 
 function cardSymbol(card) {
   if (card.kind === 'number') return String(card.value);
@@ -258,23 +91,17 @@ function drawWildGlyph(ctx, card, x, y, size, rotation = 0) {
 
 function drawGlyph(ctx, card, x, y, size, rotation = 0) {
   if (card.kind === 'skip') return drawSkip(ctx, x, y, size);
-  if (card.kind === 'reverse') return drawTextGlyph(ctx, '↻', x, y, size * 0.94, rotation);
+  if (card.kind === 'reverse') {
+    ctx.save();ctx.translate(x,y);ctx.rotate(rotation);
+    for(const angle of [0,Math.PI]){
+      ctx.save();ctx.rotate(angle);ctx.fillStyle='#fff';ctx.beginPath();
+      ctx.moveTo(-size*.43,-size*.24);ctx.lineTo(size*.15,-size*.24);ctx.lineTo(size*.15,-size*.43);
+      ctx.lineTo(size*.48,-size*.08);ctx.lineTo(size*.15,size*.24);ctx.lineTo(size*.15,size*.06);
+      ctx.lineTo(-size*.43,size*.06);ctx.closePath();ctx.fill();ctx.restore();
+    }ctx.restore();return;
+  }
   if (card.color === 'wild') return drawWildGlyph(ctx, card, x, y, size, rotation);
   drawTextGlyph(ctx, cardSymbol(card), x, y, size, rotation);
-}
-
-function repairCenterContour(ctx) {
-  ctx.save();
-  ctx.strokeStyle = '#ffffff';
-  ctx.lineWidth = 9;
-  ctx.lineCap = 'butt';
-  ctx.lineJoin = 'round';
-  ctx.beginPath();
-  ctx.moveTo(67, 190);
-  ctx.bezierCurveTo(63, 198, 59, 207, 54, 216);
-  ctx.bezierCurveTo(50, 224, 47, 232, 44, 238);
-  ctx.stroke();
-  ctx.restore();
 }
 
 export async function generateUnoCard(card) {
