@@ -304,34 +304,41 @@ export function unoColorValue(color) {
   return COLOR_VALUES[color] ?? COLOR_VALUES.wild;
 }
 
-// Public table deliberately never receives private hands.
+// Public table never receives private hands.
 export async function generateUnoTable(top,{color,players,direction}){
- const [c,ctx]=scene();table(ctx,'red');
- txt(ctx,'Substancy',34,28,21,'#e6d9d7');txt(ctx,'UNO',32,66,49,'#fff',true);
- const active=players.find(p=>p.active);txt(ctx,'VEZ DE '+(active?.name??'—'),1163,37,24,'#fff',true,'right',480);
- txt(ctx,players.length+' jogadores  ·  '+(direction===1?'Horário':'Anti-horário'),1163,68,17,'#c4b9b8',false,'right');
+ const [c,ctx]=scene();
+ ctx.fillStyle='#101318';ctx.fillRect(0,0,1200,675);
+ box(ctx,24,20,1152,635,30,'#181d24','#343b45');
+ box(ctx,270,112,660,450,100,'#203c34','#507467',3);
+ box(ctx,288,130,624,414,88,'#19362e','#ffffff18');
+ txt(ctx,'UNO',52,53,42,'#fff',true);txt(ctx,'SUBSTANCY',54,86,15,'#a6b1bd',true);
+ const active=players.find(p=>p.active);
+ txt(ctx,'VEZ DE '+(active?.name??'—'),1145,48,24,'#fff',true,'right',550);
+ txt(ctx,players.length+' jogadores  ·  '+(direction===1?'Horário':'Anti-horário'),1145,80,17,'#a6b1bd',false,'right');
  const im=await loadImage(await generateUnoCard(top));
- for(let i=4;i>=0;i--)cardBack(ctx,484+i*1.3,260+i*2,91,143,'#e3d8d7',true);
- ctx.save();ctx.shadowBlur=14;ctx.shadowColor='#0009';ctx.shadowOffsetY=7;ctx.drawImage(im,608,246,100,160);ctx.restore();
+ for(let i=3;i>=0;i--)cardBack(ctx,472+i*2,245+i*3,94,150,'#d7dce2',true);
+ ctx.drawImage(im,625,235,108,173);
+ txt(ctx,'COMPRAR',520,423,15,'#c3d5ce',true,'center');
+ txt(ctx,'DESCARTE',679,423,15,'#c3d5ce',true,'center');
  const name={red:'Vermelho',yellow:'Amarelo',green:'Verde',blue:'Azul',wild:'Preta'}[color]??'—';
- box(ctx,495,420,210,38,19,'#17171be8','#ffffff36');ellipse(ctx,518,439,9,9,COLORS[color]??'#888');txt(ctx,'Cor: '+name,539,439,18,'#fff');
- const n=players.length;
+ box(ctx,490,462,220,42,21,'#111c19','#ffffff30');
+ ellipse(ctx,515,483,10,10,COLORS[color]??'#888');txt(ctx,'Cor: '+name,537,483,18,'#fff');
  await Promise.all(players.map(async(p,i)=>{
-  const angle=-Math.PI/2+2*Math.PI*i/n;
-  const x=600+405*Math.cos(angle),y=344+208*Math.sin(angle);
-  const avX=x-60,avY=y-4,accent=p.active?'#f3d6a2':'#a45b5c';
-  box(ctx,x-85,y-29,170,62,14,p.active?'#3a2023':'#18171bea',accent,p.active?2:1);
-  const count=Math.min(5,p.count);for(let j=0;j<count;j++){ctx.save();ctx.translate(x+(j-(count-1)/2)*13,y+44);ctx.rotate((j-(count-1)/2)*.11);cardBack(ctx,-18,-22,36,54,'#9d7472',true);ctx.restore();}
-  txt(ctx,p.name,x-35,y-10,16,'#fff',true,'left',110);txt(ctx,p.count+' carta(s)',x-35,y+12,14,p.active?'#f5d7a5':'#bfb6b4',false);
-  await avatar(ctx,p.avatar,avX,avY,26,p.name,accent);
+  const left=i<Math.ceil(players.length/2), j=left?i:i-Math.ceil(players.length/2);
+  const x=left?42:944,y=120+j*102,accent=p.active?'#f4c76a':'#3a424d';
+  box(ctx,x,y,214,82,15,p.active?'#303027':'#222831',accent,p.active?2:1);
+  await avatar(ctx,p.avatar,x+35,y+40,23,p.name,accent);
+  txt(ctx,p.name,x+67,y+27,17,'#fff',true,'left',134);
+  txt(ctx,p.count+' cartas',x+67,y+53,15,p.active?'#f4c76a':'#a6b1bd');
  }));
  return png(c);
 }
-export async function generateUnoHand(cards){
- const [c,ctx]=scene();ctx.fillStyle='#201518';ctx.fillRect(0,0,1200,675);txt(ctx,'MINHA MÃO',38,44,31);txt(ctx,cards.length+' cartas',1160,44,24,'#dec1bc',false,'right');
- const shown=cards.slice(0,24),cols=Math.min(12,Math.max(1,shown.length)),rows=Math.ceil(shown.length/cols),w=Math.min(118,Math.floor(1100/cols)-7),h=w*1.6;
+export async function generateUnoHand(cards,eligible=new Set()){
+ const [c,ctx]=scene();ctx.fillStyle='#101318';ctx.fillRect(0,0,1200,675);
+ txt(ctx,'MINHA MÃO',38,44,31,'#fff',true);txt(ctx,cards.length+' cartas',1160,44,24,'#a6b1bd',false,'right');
+ const shown=cards.slice(0,24),cols=Math.min(12,Math.max(1,shown.length)),w=Math.min(118,Math.floor(1100/cols)-9),h=w*1.6;
  const images=await Promise.all(shown.map(card=>generateUnoCard(card).then(loadImage)));
- images.forEach((im,i)=>ctx.drawImage(im,60+(i%cols)*(w+7),100+Math.floor(i/cols)*(h+27),w,h));
- if(cards.length>shown.length)txt(ctx,'Mais '+(cards.length-shown.length)+' cartas na lista abaixo',38,620,22,'#e4c9be',false);
+ images.forEach((im,i)=>{const x=50+(i%cols)*(w+9),y=100+Math.floor(i/cols)*(h+42);if(eligible.has(shown[i].id))box(ctx,x-3,y-3,w+6,h+6,8,'#8ee3ae');ctx.drawImage(im,x,y,w,h);if(eligible.has(shown[i].id))txt(ctx,'JOGÁVEL',x+w/2,y+h+17,12,'#8ee3ae',true,'center');});
+ if(cards.length>shown.length)txt(ctx,'+'+(cards.length-shown.length)+' cartas na lista',38,620,22,'#a6b1bd',false);
  return png(c);
 }
