@@ -327,6 +327,7 @@ async function boardPayload(game, notice = '') {
     ],
     files: [new AttachmentBuilder(image, { name: filename })],
     flags: MessageFlags.IsComponentsV2,
+    attachments: [],
   };
 }
 
@@ -408,7 +409,7 @@ async function handPayload(game, player, notice = '', page = 0) {
     ));
   }
   return {
-    components,files,
+    components,files,attachments: [],
     flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
   };
 }
@@ -465,6 +466,7 @@ function finishGame(game, winner) {
 }
 
 function markUno(game, player) {
+  for (const p of game.players) if(p.hand.length!==1) game.unoCalled.delete(p.id);
   game.unoCalled.delete(player.id);
   game.unoPending = player.hand.length === 1 ? player.id : null;
 }
@@ -498,6 +500,7 @@ function applyCard(game, player, card, chosenColor = null) {
   game.discard.push(card);
   game.activeColor = card.color === 'wild' ? chosenColor : card.color;
   if (!player.hand.length) {
+    if (card.kind === 'draw2') drawMany(game, game.players[nextIndex(game)], 2);
     finishGame(game, player);
     return { winner: player, card };
   }
@@ -520,6 +523,7 @@ async function editPublicPayload(interaction, game, payload) {
     : interaction.message?.id === game.messageId
       ? interaction.message
       : null;
+  payload = {...payload, attachments: []};
   if (message) return message.edit(payload);
 
   const channel = interaction.client.channels.cache.get(game.channelId)
@@ -548,7 +552,15 @@ export async function startUno(ctx, send) {
   return message;}catch(error){games.delete(game.id);throw error;}
 }
 
+const busyGames = new Set();
 export async function handleUnoInteraction(interaction) {
+  const id = interaction.customId.split(':')[1];
+  if (busyGames.has(id)) return interaction.reply(v2Notice('A mesa está atualizando. Tente novamente em instantes.'));
+  busyGames.add(id);
+  try { return await processUnoInteraction(interaction); } finally { busyGames.delete(id); }
+}
+
+async function processUnoInteraction(interaction) {
   const [action, id, version, pageValue] = interaction.customId.split(':');
   const game = gameForInteraction(interaction, id);
   if (!game) return interaction.reply(v2Notice('❌ Esta mesa de UNO não está mais ativa.'));
@@ -614,18 +626,24 @@ export async function handleUnoInteraction(interaction) {
     if (version !== String(game.turnVersion) || currentPlayer(game).id !== userId || game.pendingWild) return interaction.reply(v2Notice('Abra Minha mão novamente.'));
     const page = Number(pageValue);
     if (!Number.isInteger(page) || page < 0 || page * 24 >= playableCards(game, player).length) return interaction.reply(v2Notice('Página inválida.'));
-    return interaction.update(await handPayload(game, player, '', page));
+    await interaction.deferUpdate();
+    return interaction.editReply(await handPayload(game, player, '', page));
   }
 
   if (action === 'uno_catch') {
     const target = game.players.find(p=>p.id===game.unoPending);
     if (!target || target.id===userId || target.hand.length!==1) return interaction.reply(v2Notice('Nenhum outro jogador pode ser cobrado agora.'));
     game.unoPending=null; drawMany(game,target,2); game.turnVersion++; touch(game);
-    return interaction.update(await boardPayload(game, `${playerName(target)} esqueceu UNO e comprou 2 cartas.`));
+    await interaction.deferUpdate();
+    return interaction.editReply(await boardPayload(game, `${playerName(target)} esqueceu UNO e comprou 2 cartas.`));
   }
 
   if (action === 'uno_hand') {
-    if (interaction.isButton()) return interaction.reply(game.pendingWild?.playerId===userId?colorPayload(game):await handPayload(game, player));
+    if (interaction.isButton()) {
+      await interaction.deferReply({flags:MessageFlags.Ephemeral});
+      const payload = game.pendingWild?.playerId===userId?colorPayload(game):await handPayload(game, player);
+      return interaction.editReply({...payload,flags:MessageFlags.IsComponentsV2});
+    }
     if(version!==String(game.turnVersion))return interaction.reply(v2Notice('Esta mão está desatualizada. Abra Minha mão novamente.'));
 
     if (player.id !== currentPlayer(game).id) {
@@ -710,6 +728,7 @@ export async function handleUnoInteraction(interaction) {
     game.activeColor = chosenColor;
     const card = game.discard.at(-1);
     if (!player.hand.length) {
+      if (card.kind === 'wild4') drawMany(game, game.players[nextIndex(game)], 4);
       finishGame(game, player);
       await interaction.update(v2Notice(
         `🏆 **${playerName(player)} venceu o UNO!** A mesa foi encerrada.`,
@@ -732,12 +751,14 @@ export async function handleUnoInteraction(interaction) {
     if (player.hand.length !== 1) {
       return interaction.reply(v2Notice('📣 O botão UNO só pode ser usado com uma carta na mão.'));
     }
+    if(game.pendingWild?.playerId===userId) return interaction.reply(v2Notice('Escolha a cor antes de anunciar UNO.'));
     if(game.unoCalled.has(userId)) return interaction.reply(v2Notice('Você já anunciou UNO.'));
     game.unoCalled.add(userId);
     if(game.unoPending===userId) game.unoPending=null;
     game.notice = `📣 **${playerName(player)}** gritou UNO!`;
     touch(game);
-    return interaction.update(await boardPayload(game));
+    await interaction.deferUpdate();
+    return interaction.editReply(await boardPayload(game));
   }
 
   return interaction.reply(v2Notice('❌ Ação de UNO desconhecida.'));
