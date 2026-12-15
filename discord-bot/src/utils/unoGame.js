@@ -150,7 +150,7 @@ function scheduleExpiry(game) {
   const ttl = game.status === 'playing' ? GAME_TTL : LOBBY_TTL;
   setTimeout(() => {
     const current = games.get(game.id);
-    if (current !== game || current.status === 'done') return;
+    if (current !== game) return;
     const actualTtl=game.status==='playing'?GAME_TTL:LOBBY_TTL;
     if (Date.now() - game.updatedAt < actualTtl) return scheduleExpiry(game);
     games.delete(game.id);
@@ -341,12 +341,12 @@ async function winnerPayload(game, winner, card) {
       ),
     )
     .addTextDisplayComponents(new TextDisplayBuilder().setContent(
-      `## 🏆 ${playerName(winner)} venceu o UNO!\n\n` +
-      `A última carta foi **${cardLabel(card)}**.\n` +
-      'A mesa foi encerrada. Inicie outra partida para jogar novamente.',
+      `## Vitória | ${playerName(winner)}\n-# UNO · Substancy\n\n` +
+      `Última carta: **${cardLabel(card)}**\n\n` +
+      '**Resultado final**\n' + [...game.players].sort((a,b)=>a.hand.length-b.hand.length).map((p,i)=>`**${i+1}.** ${playerName(p)} · ${p.hand.length} cartas`).join('\n') + '\n\nAbra uma nova sala com o botão Revanche.',
     ));
   return {
-    components: [container],
+    components: [container, new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId(`uno_rematch:${game.id}`).setLabel('Revanche').setStyle(ButtonStyle.Success))],
     files: [new AttachmentBuilder(image, { name: filename })],
     flags: MessageFlags.IsComponentsV2,
   };
@@ -461,7 +461,7 @@ function finishGame(game, winner) {
   game.status = 'done';
   game.winner = winner;
   touch(game);
-  games.delete(game.id);
+  scheduleExpiry(game);
 }
 
 function markUno(game, player) {
@@ -539,7 +539,7 @@ export async function startUno(ctx, send) {
   if (!ctx.guildId) return send(v2Notice('❌ O UNO só funciona dentro de um servidor.', false));
   const channelId = ctx.channelId ?? ctx.channel?.id;
   const active = [...games.values()].find(game =>
-    game.guildId === ctx.guildId && game.channelId === channelId);
+    game.guildId === ctx.guildId && game.channelId === channelId && game.status !== 'done');
   if (active) return send(v2Notice('❌ Já existe uma mesa de UNO ativa neste canal.', false));
 
   const game = createGame(ctx);
@@ -555,6 +555,15 @@ export async function handleUnoInteraction(interaction) {
 
   const userId = interaction.user.id;
   const player = game.players.find(candidate => candidate.id === userId);
+
+  if (action === 'uno_rematch') {
+    if (game.status !== 'done' || !player) return interaction.reply(v2Notice('Somente participantes da partida encerrada podem abrir a revanche.'));
+    if ([...games.values()].some(g=>g.guildId===game.guildId && g.channelId===game.channelId && g.status!=='done')) return interaction.reply(v2Notice('Já existe uma mesa ativa neste canal.'));
+    const next = createGame(interaction);
+    next.messageId = interaction.message.id;
+    games.delete(game.id);
+    try { return await interaction.update({...lobbyPayload(next), attachments: []}); } catch(error) { games.delete(next.id); games.set(game.id,game); throw error; }
+  }
 
   if (action === 'uno_rules') {
     return interaction.reply(rulesPayload());
