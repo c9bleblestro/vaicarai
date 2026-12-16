@@ -1133,3 +1133,26 @@ model SoundRocksky {
  @@id([guildId,userId])
  @@unique([guildId,did])
 }
+
+// Opt-in verification of server tag / public custom status.
+model PromotionPanel {
+  guildId           String @id
+  settings          Json
+  targetChannelId   String?
+  channelId         String?
+  messageId         String?
+  bannerBytes       Bytes?
+  bannerName        String?
+  thumbnailBytes    Bytes?
+  thumbnailName     String?
+}
+
+model PromotionEnrollment {
+  guildId       String
+  userId        String
+  grantedRoleId String?
+  nextCheckAt   DateTime @default(now())
+
+  @@id([guildId, userId])
+  @@index([nextCheckAt])
+}
