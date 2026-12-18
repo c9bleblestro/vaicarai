@@ -147,3 +147,13 @@ test('public panel supports no accent color and empty copy/button labels',()=>{
   assert.equal(row.components.length,3);
   assert(row.components.every(b=>b.emoji&&!b.label));
 });
+
+test('public panel preserves Discord Markdown and decorative Unicode in custom copy',()=>{
+  const cfg={...complete,title:'**URL** ・ _subtítulo_',description:'♡\n\n.o｡ **Apoie** nossa comunidade e *receba* benefícios.\n||texto oculto||',footer:'-# **rodapé**'};
+  const json=publicPromotionPanel(guild,cfg).components[0].toJSON();
+  const serialized=JSON.stringify(json);
+  assert(serialized.includes('**URL** ・ _subtítulo_'));
+  assert(serialized.includes('**Apoie** nossa comunidade e *receba* benefícios.'));
+  assert(serialized.includes('||texto oculto||'));
+  assert(serialized.includes('-# **rodapé**'));
+});
