@@ -134,3 +134,16 @@ test('publish pins one live V2 message, refresh edits it and stale buttons fail'
     assert.match(response,/substituído/);
   }finally{db.findUnique=original.find;db.upsert=original.upsert;}
 });
+
+test('public panel supports no accent color and empty copy/button labels',()=>{
+  const cfg={...complete,color:'',title:'',description:'',footer:'',verifyLabel:'',helpLabel:'',leaveLabel:''};
+  const out=publicPromotionPanel(guild,cfg);
+  const json=out.components[0].toJSON();
+  assert.equal(json.accent_color,undefined);
+  const serialized=JSON.stringify(json);
+  assert(!serialized.includes('Apoie nossa comunidade'));
+  assert(!serialized.includes('Verificar meu perfil'));
+  const row=json.components.find(c=>c.type===1);
+  assert.equal(row.components.length,3);
+  assert(row.components.every(b=>b.emoji&&!b.label));
+});
