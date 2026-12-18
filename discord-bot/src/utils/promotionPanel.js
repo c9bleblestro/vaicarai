@@ -48,9 +48,7 @@ export function publicPromotionPanel(guild,cfg,{preview=false,retired=false,medi
   if(heading){const head=text(heading);if(cfg.thumbnail)c.addSectionComponents(new SectionBuilder().addTextDisplayComponents(head).setThumbnailAccessory(new ThumbnailBuilder().setURL(cfg.thumbnail)));else c.addTextDisplayComponents(head);}
   else if(cfg.thumbnail)c.addMediaGalleryComponents(new MediaGalleryBuilder().addItems(new MediaGalleryItemBuilder().setURL(cfg.thumbnail)));
   if(cfg.bannerPosition==='bottom')banner(c,cfg.banner);
-  const rules=requirementLines(cfg,guild);
-  c.addTextDisplayComponents(text('**Recompensa**\n'+roleMention(cfg.roleId)+(rules?'\n\n**'+(cfg.mode==='both'?'Cumpra os dois requisitos':cfg.mode==='either'?'Cumpra um dos requisitos':MODES[cfg.mode]??'Requisitos')+'**\n'+rules:'')));
-  line(c);
+  c.addTextDisplayComponents(text('**Recompensa**\n'+roleMention(cfg.roleId)));
   if(retired)c.addTextDisplayComponents(text('Este painel foi substituído. Procure a mensagem atual do servidor.'));
   else if(!cfg.enabled)c.addTextDisplayComponents(text('**Sistema pausado** · A verificação está temporariamente indisponível.'));
   add(c,button('verify',cfg.verifyLabel,styles[cfg.verifyStyle]??ButtonStyle.Primary,preview||retired||!cfg.enabled),button('help',cfg.helpLabel,ButtonStyle.Secondary,preview||retired),button('leave',cfg.leaveLabel,ButtonStyle.Secondary,preview||retired));
