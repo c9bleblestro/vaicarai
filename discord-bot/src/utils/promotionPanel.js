@@ -16,9 +16,9 @@ const text=s=>new TextDisplayBuilder().setContent(s);
 const row=(...components)=>new ActionRowBuilder().addComponents(...components);
 const line=c=>c.addSeparatorComponents(new SeparatorBuilder().setDivider(true));
 const add=(c,...components)=>c.addActionRowComponents(row(...components));
-const button=(id,label,style=ButtonStyle.Secondary,disabled=false)=>new ButtonBuilder().setCustomId(prefix+id).setLabel(label).setStyle(style).setDisabled(disabled);
-const color=s=>/^#[0-9a-f]{6}$/i.test(s)?parseInt(s.slice(1),16):0x252A34;
-const container=s=>new ContainerBuilder().setAccentColor(color(s));
+const button=(id,label,style=ButtonStyle.Secondary,disabled=false)=>{const b=new ButtonBuilder().setCustomId(prefix+id).setStyle(style).setDisabled(disabled);if(label)b.setLabel(label);else b.setEmoji(({verify:'🖼️',help:'❔',leave:'✖️'}[id]??'•'));return b;};
+const color=s=>/^#[0-9a-f]{6}$/i.test(s)?parseInt(s.slice(1),16):null;
+const container=s=>{const c=new ContainerBuilder(),v=color(s);if(v!==null)c.setAccentColor(v);return c;};
 const payload=c=>({flags:MessageFlags.IsComponentsV2,components:[c],allowedMentions:noPing});
 const safe=s=>escapeMarkdown(String(s??'')).replace(/@/g,'@\u200b');
 const phrase=s=>'**'+safe(s)+'**';
@@ -42,12 +42,12 @@ export function publicPromotionPanel(guild,cfg,{preview=false,retired=false,medi
   }
   const c=container(cfg.color);
   if(cfg.bannerPosition==='top')banner(c,cfg.banner);
-  const head=text('## '+cfg.title+'\n'+cfg.description);
-  if(cfg.thumbnail)c.addSectionComponents(new SectionBuilder().addTextDisplayComponents(head).setThumbnailAccessory(new ThumbnailBuilder().setURL(cfg.thumbnail)));
-  else c.addTextDisplayComponents(head);
+  const heading=[cfg.title&&('## '+safe(cfg.title)),cfg.description&&safe(cfg.description)].filter(Boolean).join('\n');
+  if(heading){const head=text(heading);if(cfg.thumbnail)c.addSectionComponents(new SectionBuilder().addTextDisplayComponents(head).setThumbnailAccessory(new ThumbnailBuilder().setURL(cfg.thumbnail)));else c.addTextDisplayComponents(head);}
+  else if(cfg.thumbnail)c.addMediaGalleryComponents(new MediaGalleryBuilder().addItems(new MediaGalleryItemBuilder().setURL(cfg.thumbnail)));
   if(cfg.bannerPosition==='bottom')banner(c,cfg.banner);
-  line(c);
-  c.addTextDisplayComponents(text('**Recompensa**\n'+roleMention(cfg.roleId)+'\n\n**'+(cfg.mode==='both'?'Cumpra os dois requisitos':cfg.mode==='either'?'Cumpra um dos requisitos':MODES[cfg.mode]??'Requisitos')+'**\n'+requirementLines(cfg,guild)));
+  const rules=requirementLines(cfg,guild);
+  c.addTextDisplayComponents(text('**Recompensa**\n'+roleMention(cfg.roleId)+(rules?'\n\n**'+(cfg.mode==='both'?'Cumpra os dois requisitos':cfg.mode==='either'?'Cumpra um dos requisitos':MODES[cfg.mode]??'Requisitos')+'**\n'+rules:'')));
   line(c);
   if(retired)c.addTextDisplayComponents(text('Este painel foi substituído. Procure a mensagem atual do servidor.'));
   else if(!cfg.enabled)c.addTextDisplayComponents(text('**Sistema pausado** · A verificação está temporariamente indisponível.'));
@@ -87,7 +87,7 @@ function buildModal(action,cfg){
     fields=[input('tag','TAG exata (opcional)',cfg.tag,16,{optional:true}),input('guild','ID da TAG (vazio = este servidor)',cfg.targetGuildId,20,{optional:true}),input('status','Texto ou convite do status',cfg.statusText,128,{optional:true,placeholder:'discord.gg/seuconvite'})];
   }else if(action==='appearance'){
     title='Aparência do painel';
-    fields=[input('title','Título',cfg.title,100),input('description','Texto principal',cfg.description,1200,{paragraph:true}),input('footer','Rodapé',cfg.footer,250,{optional:true}),input('color','Cor hexadecimal',cfg.color,7,{placeholder:'#252A34'})];
+    fields=[input('title','Título (opcional)',cfg.title,100,{optional:true}),input('description','Texto principal (opcional)',cfg.description,1200,{optional:true,paragraph:true}),input('footer','Rodapé (opcional)',cfg.footer,250,{optional:true}),input('color','Cor hexadecimal (vazio = sem cor)',cfg.color,7,{optional:true,placeholder:'#252A34'})];
   }else if(action==='upload'){
     const upload=(id,label)=>new LabelBuilder().setLabel(label).setDescription('PNG, JPG, GIF ou WebP • até 3 MB').setFileUploadComponent(new FileUploadBuilder().setCustomId(id).setMinValues(0).setMaxValues(1).setRequired(false));
     return new ModalBuilder().setCustomId(prefix+'modal:upload').setTitle('Enviar imagens do painel').addLabelComponents(upload('banner','Banner'),upload('thumbnail','Miniatura'));
@@ -111,7 +111,7 @@ function modalPatch(i,action){
   }
   if(action==='appearance'){
     const title=v('title'),description=v('description'),footer=v('footer'),color=v('color');
-    if(!title||!description||!/^#[0-9a-f]{6}$/i.test(color))throw Error('Preencha título, descrição e cor no formato #252A34.');
+    if(color&&!/^#[0-9a-f]{6}$/i.test(color))throw Error('Informe uma cor hexadecimal válida (#252A34) ou deixe vazio para remover a cor lateral.');
     return {title,description,footer,color};
   }
   if(action==='media'){
@@ -122,7 +122,7 @@ function modalPatch(i,action){
   if(action==='buttons'){
     const verifyLabel=v('verify'),helpLabel=v('help'),leaveLabel=v('leave');
     const verifyStyle=Object.keys(styleNames).find(k=>styleNames[k].toLowerCase()===v('style').toLowerCase());
-    if(!verifyStyle||!verifyLabel||!helpLabel||!leaveLabel)throw Error('Preencha os rótulos e escolha azul, cinza ou verde.');
+    if(!verifyStyle)throw Error('Escolha azul, cinza ou verde para o estilo dos botões. Os textos podem ficar vazios.');
     return {verifyLabel,helpLabel,leaveLabel,verifyStyle};
   }
   throw Error('Configuração inválida.');
