@@ -21,6 +21,8 @@ const color=s=>/^#[0-9a-f]{6}$/i.test(s)?parseInt(s.slice(1),16):null;
 const container=s=>{const c=new ContainerBuilder(),v=color(s);if(v!==null)c.setAccentColor(v);return c;};
 const payload=c=>({flags:MessageFlags.IsComponentsV2,components:[c],allowedMentions:noPing});
 const safe=s=>escapeMarkdown(String(s??'')).replace(/@/g,'@\u200b');
+// User-authored panel copy supports Discord Markdown; only neutralize pings.
+const formatted=s=>String(s??'').replace(/@/g,'@\u200b');
 const phrase=s=>'**'+safe(s)+'**';
 const roleMention=id=>id?'<@&'+id+'>':'*Não configurado*';
 const channelMention=id=>id?'<#'+id+'>':'*Não selecionado*';
@@ -42,7 +44,7 @@ export function publicPromotionPanel(guild,cfg,{preview=false,retired=false,medi
   }
   const c=container(cfg.color);
   if(cfg.bannerPosition==='top')banner(c,cfg.banner);
-  const heading=[cfg.title&&('## '+safe(cfg.title)),cfg.description&&safe(cfg.description)].filter(Boolean).join('\n');
+  const heading=[cfg.title&&('## '+formatted(cfg.title)),cfg.description&&formatted(cfg.description)].filter(Boolean).join('\n');
   if(heading){const head=text(heading);if(cfg.thumbnail)c.addSectionComponents(new SectionBuilder().addTextDisplayComponents(head).setThumbnailAccessory(new ThumbnailBuilder().setURL(cfg.thumbnail)));else c.addTextDisplayComponents(head);}
   else if(cfg.thumbnail)c.addMediaGalleryComponents(new MediaGalleryBuilder().addItems(new MediaGalleryItemBuilder().setURL(cfg.thumbnail)));
   if(cfg.bannerPosition==='bottom')banner(c,cfg.banner);
@@ -52,7 +54,7 @@ export function publicPromotionPanel(guild,cfg,{preview=false,retired=false,medi
   if(retired)c.addTextDisplayComponents(text('Este painel foi substituído. Procure a mensagem atual do servidor.'));
   else if(!cfg.enabled)c.addTextDisplayComponents(text('**Sistema pausado** · A verificação está temporariamente indisponível.'));
   add(c,button('verify',cfg.verifyLabel,styles[cfg.verifyStyle]??ButtonStyle.Primary,preview||retired||!cfg.enabled),button('help',cfg.helpLabel,ButtonStyle.Secondary,preview||retired),button('leave',cfg.leaveLabel,ButtonStyle.Secondary,preview||retired));
-  if(cfg.footer)c.addTextDisplayComponents(text('-# '+cfg.footer.replace(/\n/g,' ')));
+  if(cfg.footer)c.addTextDisplayComponents(text('-# '+formatted(cfg.footer.replace(/\n/g,' '))));
   return {...payload(c),...(files.length?{files}:{})};
 }
 export function adminPromotionPanel(guild,record,note=''){
