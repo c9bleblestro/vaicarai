@@ -1,5 +1,5 @@
 import { SlashCommandBuilder, PermissionFlagsBits } from 'discord.js';
-import { handleAlbum } from '../../album/ui.js';
+import { handleAlbum, handleAlbumPrefix } from '../../album/ui.js';
 
 export default [
   new SlashCommandBuilder()
@@ -34,10 +34,7 @@ export default [
   data: data.setDMPermission(false),
   name: data.name,
   execute: handleAlbum,
-  async executePrefix(message) {
-    return message.reply({
-      content: 'Use `/' + data.name + '` para abrir em modo privado.',
-      allowedMentions: { repliedUser: false },
-    });
+  executePrefix(message, args = []) {
+    return handleAlbumPrefix(message, args, data.name);
   },
 }));
