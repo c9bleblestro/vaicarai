@@ -11,6 +11,8 @@
     "db:push": "prisma db push"
   },
   "dependencies": {
+    "@fontsource/lilita-one": "5.3.1",
+    "@fontsource/nunito": "5.3.1",
     "@discordjs/voice": "^0.19.2",
     "@napi-rs/canvas": "^1.0.0",
     "@prisma/client": "^5.22.0",

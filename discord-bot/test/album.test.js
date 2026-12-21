@@ -1,0 +1,62 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { fresh, record, collection, customize, summary, dateKey, cards } from '../src/album/book.js';
+const at = Date.parse('2026-12-21T13:00:00Z');
+test('Data de Brasília, regras de mensagens e retrospectiva', () => {
+  const book = fresh();
+  assert.equal(dateKey(Date.parse('2027-01-01T02:00:00Z')), '2026-12-31');
+  const chat = (offset, hash) => record(book, { kind: 'msg', hash, time: at + offset, reply: true });
+  assert.equal(chat(0, 'a'), true);
+  assert.equal(chat(3000, 'b'), false);
+  assert.equal(chat(31000, 'a'), false);
+  for (let i = 1; i < 126; i++) chat(i * 31000, 'r' + i);
+  assert.equal(book.stats.msg, 120);
+  assert.equal(book.stats.replies, 120);
+  assert.equal(book.stats.days, 1);
+  assert.equal(collection(book)[0].rank, 1);
+  assert.equal(book.points, 25 + 25 + 260 + 25 + 250);
+  chat(15 * 86400000, 'new');
+  assert.equal(summary(book, '2026').stats.msg, 120);
+  assert.equal(summary(book, '2027-01').stats.msg, 1);
+  assert.equal(summary(book, '2026-12').pages, 1);
+  assert.equal(summary(book, '2027').pages, 0);
+});
+test('Marcos permanentes, recompensa de página rara e limite de voz', () => {
+  const b = fresh();
+  for (let i = 0; i < 190; i++) record(b, { kind: 'voice', time: at + i * 60000, group: true });
+  assert.equal(b.stats.voice, 180);
+  assert.equal(b.stats.group, 180);
+  assert.equal(b.stats.voiceDays, 1);
+  record(b, { kind: 'msg', time: at + 191 * 60000, hash: 'x' });
+  assert.equal(b.stats.mix, 1);
+  const full = fresh();
+  for (const c of cards) full.stats[c.key] = c.goals[4];
+  record(full, { kind: 'help', time: at });
+  assert.equal(full.points, 12 * 460 + 4 * 550);
+  record(full, { kind: 'quiz', time: at });
+  assert.equal(full.points, 12 * 460 + 4 * 550);
+  assert.equal(summary(full, '2026').upgrades, 48);
+  assert.equal(summary(full, '2026').unlocked, 12);
+  for (let n = 0; n < 4; n++) customize(full, 'f' + n);
+  assert.deepEqual(full.favs, [0, 1, 2]);
+  customize(full, 'clear');
+  assert.deepEqual(full.favs, []);
+});
+test('Confirmações não se repetem e a mesma capa só é cobrada uma vez', () => {
+  const b = fresh();
+  for (const kind of ['events', 'quiz', 'help']) {
+    assert.equal(record(b, { kind, time: at }), true);
+    assert.equal(record(b, { kind, time: at }), false);
+  }
+  assert.equal(b.stats.events, 2);
+  assert.equal(b.stats.eventDays, 1);
+  const empty = fresh();
+  customize(empty, 't3');
+  assert.equal(empty.cover, 0);
+  assert.equal(b.points, 375);
+  const before = b.points;
+  customize(b, 't1');
+  customize(b, 't1');
+  assert.equal(b.points, before - 150);
+  assert.equal(b.cover, 1);
+});

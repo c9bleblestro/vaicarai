@@ -1,3 +1,4 @@
+import { startAlbum } from '../album/activity.js';
 import {startIdentityHistoryCleanup} from '../utils/userIdentityHistory.js';
 import {startInstaAwards} from '../utils/instaAwards.js';
 import {startRocksky} from '../utils/soundRocksky.js';
@@ -136,6 +137,7 @@ export default {
     startDeathEventScheduler(client);
     startBumpReminderScheduler(client);
     startCallRankScheduler(client);
+    startAlbum(client);
     startCommunityRadioScheduler(client);
     startSoundScheduler(client);
     startInstaAwards(client);

@@ -1,3 +1,4 @@
+import { showcase } from '../../album/activity.js';
 import {
   SlashCommandBuilder,
   ActionRowBuilder,
@@ -156,7 +157,7 @@ export async function buildProfilePayload({ userId, guildId, guild, target, incl
   return {
     files: [new AttachmentBuilder(buf, { name: filename })],
     components,
-    content: [soundText,animationUnavailable?'Não consegui renderizar a animação agora. Use Atualizar para tentar novamente.':null].filter(Boolean).join('\n')||null,
+    content: [soundText,await showcase(guildId,userId).catch(()=>null),animationUnavailable?'Não consegui renderizar a animação agora. Use Atualizar para tentar novamente.':null].filter(Boolean).join('\n')||null,
     allowedMentions: {parse:[],repliedUser:false},
   };
 }

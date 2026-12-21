@@ -1156,3 +1156,13 @@ model PromotionEnrollment {
   @@id([guildId, userId])
   @@index([nextCheckAt])
 }
+
+
+// Álbum Vivo • dados e recompensas isolados por servidor e membro.
+model LivingAlbumV1 {
+  guild  String
+  member String
+  book   Json
+
+  @@id([guild, member])
+}

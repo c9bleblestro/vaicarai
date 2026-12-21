@@ -1,3 +1,4 @@
+import { chat as recordAlbumChat } from '../album/activity.js';
 import {processAutomations} from '../utils/automationEngine.js';
 import {handleAssistantMention,isAssistantAddressed,rememberAssistantReply,settings as assistantSettings,answer as newAssistantAnswer,friendly as assistantError,noMentions as assistantNoMentions} from '../utils/substancyAssistant.js';
 import {
@@ -390,6 +391,7 @@ export default {
     // Moderação antes de AFK, economia, respostas e automações.
     const cfg=message.guildId?await getGuildCfg(message.guildId):null;
     if(message.guildId&&await enforceAntiLink(message,cfg))return;
+    try { recordAlbumChat(message); } catch (err) { console.warn('[ALBUM] chat', err?.name); }
     if (message.guildId) {
       const isAfkCommand = /^(?:savage\s+afk|s\s+afk|safk)(?:\s|$)/i.test(message.content);
       if (!isAfkCommand) await clearAfkOnMessage(message);
