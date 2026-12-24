@@ -24,6 +24,7 @@ import {
 import prisma from '../../database/client.js';
 import { getEmoji } from '../../utils/emojiManager.js';
 import { parseVipRoleIconInput } from '../../utils/vipRoleIcons.js';
+import { getVipPanelAccess, revokeVipPanelAccess } from '../../utils/vipAccess.js';
 
 // ─── Emojis — resolvidos como application emojis ────────────────────────────
 const COIN    = () => getEmoji('futecoins');
@@ -113,36 +114,12 @@ async function getCfgWithPlans(guildId) {
   });
 }
 
-async function getActiveVipGrants(guildId, userId) {
-  return prisma.vipGrant.findMany({
-    where: {
-      guildId,
-      userId,
-      expiresAt: { gt: new Date() },
-    },
-    orderBy: { expiresAt: 'desc' },
-  });
+async function getVipBoosterAccess(_guild, guildId, userId) {
+  return getVipPanelAccess(prisma, guildId, userId);
 }
 
-async function getVipBoosterAccess(guild, guildId, userId) {
-  const [grants, member] = await Promise.all([
-    getActiveVipGrants(guildId, userId),
-    guild.members.fetch(userId).catch(() => null),
-  ]);
-
-  return {
-    grants,
-    hasVip: grants.length > 0,
-    isBooster: !!member?.premiumSince,
-    hasAccess: grants.length > 0 || !!member?.premiumSince,
-  };
-}
-
-function vipAccessError(access) {
-  if (!access.hasVip && !access.isBooster) {
-    return '❌ Este painel é exclusivo para boosters e membros com VIP ativo.';
-  }
-  return '❌ Você não tem permissão para usar este painel.';
+function vipAccessError() {
+  return '❌ Você não tem acesso ativo ao Painel Booster. Para usar os benefícios, a equipe precisa confirmar seus 2 boosts e liberar o acesso, ou você precisa ter VIP ativo.';
 }
 
 function vipAccessReply(interaction, access, method = 'reply') {
@@ -768,14 +745,20 @@ function formatVipCallError(error) {
 
 async function refreshVipPanelMessage(interaction) {
   if (!interaction.message) return;
-  const [cfg, grants, customRole] = await Promise.all([
+  const access = await getVipBoosterAccess(interaction.guild, interaction.guildId, interaction.user.id);
+  if (!access.hasAccess) {
+    return interaction.message.edit({
+      components: [new TextDisplayBuilder().setContent(vipAccessError())],
+      flags: MessageFlags.IsComponentsV2,
+    }).catch(() => {});
+  }
+  const [cfg, customRole] = await Promise.all([
     getCfg(interaction.guildId),
-    getActiveVipGrants(interaction.guildId, interaction.user.id),
     getVipCustomRole(interaction.guild, interaction.user.id),
   ]);
   const call = findVipCall(interaction.guild, interaction.user.id);
   await interaction.message.edit(
-    buildVipMemberPanel(cfg, grants, call, customRole, interaction.user.id),
+    buildVipMemberPanel(cfg, access.grants, call, customRole, interaction.user.id),
   ).catch(() => {});
 }
 
@@ -1268,6 +1251,9 @@ export async function handleVipRoleModal(interaction) {
   await interaction.deferReply({ ephemeral: true });
 
   try {
+    if (!(await getVipBoosterAccess(interaction.guild, interaction.guildId, userId)).hasAccess) {
+      return interaction.editReply(vipAccessError());
+    }
     let role;
     if (mode === 'create') {
       role = await interaction.guild.roles.create({
@@ -1283,6 +1269,10 @@ export async function handleVipRoleModal(interaction) {
 
       try {
         await placeVipRoleBelowAnchor(interaction.guild, role, botMember);
+        if (!(await getVipBoosterAccess(interaction.guild, interaction.guildId, userId)).hasAccess) {
+          await role.delete('Acesso ao Painel Booster revogado durante a criação');
+          return interaction.editReply(vipAccessError());
+        }
         await member.roles.add(role, 'Cargo VIP estético atribuído ao proprietário');
         await prisma.vipCustomRole.create({
           data: {
@@ -1448,6 +1438,9 @@ async function grantVip(interaction) {
   const role = interaction.options.getRole('cargo');
   const amount = interaction.options.getInteger('tempo');
   const unit = interaction.options.getString('unidade');
+  if (!user || !amount || !Object.hasOwn(VIP_TIME_UNITS, unit ?? '')) {
+    return interaction.reply({ content: '❌ Informe o membro, o tempo e a unidade para conceder acesso.', ephemeral: true });
+  }
   const member = await interaction.guild.members.fetch(user.id).catch(() => null);
 
   if (!member) {
@@ -1535,6 +1528,49 @@ async function grantVip(interaction) {
   });
 }
 
+// ─── Revogação do Painel Booster (admin) ──────────────────────────────────────
+function canRevokeVip(interaction) {
+  return interaction.memberPermissions?.has(PermissionFlagsBits.Administrator);
+}
+
+async function revokeVipForMember(interaction, userId) {
+  if (!canRevokeVip(interaction)) {
+    return interaction.reply({ content: '❌ Apenas administradores podem remover o acesso ao Painel Booster.', ephemeral: true });
+  }
+  const isButton = interaction.isButton();
+  if (isButton) await interaction.deferUpdate();
+  else await interaction.deferReply({ ephemeral: true });
+  const { revoked } = await revokeVipPanelAccess(prisma, interaction.guildId, userId);
+  const content = revoked
+    ? `✅ Acesso de <@${userId}> ao Painel Booster removido. Os benefícios concedidos expiram agora e serão limpos pela rotina de VIP (até 5 minutos). Um novo boost não reativa o painel; a equipe precisa conceder acesso novamente.`
+    : `ℹ️ <@${userId}> já não possui acesso ativo ao Painel Booster. Um boost sozinho não libera o painel.`;
+  return interaction.editReply(isButton
+    ? { components: [new TextDisplayBuilder().setContent(content)], flags: MessageFlags.IsComponentsV2, allowedMentions: { parse: [] } }
+    : { content, allowedMentions: { parse: [] } });
+}
+
+export async function handleVipRevokeSelect(interaction) {
+  if (!canRevokeVip(interaction)) {
+    return interaction.reply({ content: '❌ Apenas administradores podem remover o acesso.', ephemeral: true });
+  }
+  const [, actorId] = interaction.customId.split(':');
+  if (actorId !== interaction.user.id || interaction.values.length !== 1) {
+    return interaction.reply({ content: '❌ Este selecionador não pertence a você.', ephemeral: true });
+  }
+  const userId = interaction.values[0];
+  return interaction.update({
+    components: [
+      new TextDisplayBuilder().setContent(`**Remover acesso do Painel Booster**\nMembro: <@${userId}>\nIsso encerra todas as concessões VIP ativas desse membro e inicia a limpeza dos benefícios expirados. Confirme para continuar.`),
+      new ActionRowBuilder().addComponents(new ButtonBuilder()
+        .setCustomId(`vip_cfg_revoke_confirm:${actorId}:${userId}`)
+        .setLabel('Confirmar remoção')
+        .setStyle(ButtonStyle.Danger)),
+    ],
+    flags: MessageFlags.IsComponentsV2,
+    allowedMentions: { parse: [] },
+  });
+}
+
 // ─── Configuração (admin) ─────────────────────────────────────────────────────
 
 const VIP_CFG_FIELDS = {
@@ -1603,6 +1639,13 @@ export function buildVipConfigPayload(cfg, plans = []) {
     new ButtonBuilder().setCustomId('vip_cfg_reset').setLabel('Resetar').setEmoji(VIP_REFRESH()).setStyle(ButtonStyle.Danger),
   ));
 
+  c1.addTextDisplayComponents(new TextDisplayBuilder().setContent(
+    '**Acesso ao Painel Booster**\nLibere o acesso após confirmar 2 boosts, ou para VIP ativo. Um boost sozinho não concede acesso.',
+  ));
+  c1.addActionRowComponents(new ActionRowBuilder().addComponents(
+    new ButtonBuilder().setCustomId('vip_cfg_revoke_access').setLabel('Remover acesso').setStyle(ButtonStyle.Danger),
+  ));
+
   // ── Container 2: planos ───────────────────────────────────────────────────
   const c2 = new ContainerBuilder();
 
@@ -1644,6 +1687,28 @@ async function handleVipCfgBtn(interaction) {
   if (!isAdmin) return interaction.reply({ content: '❌ Apenas administradores.', ephemeral: true });
 
   const field = interaction.customId.replace('vip_cfg_', '');
+
+  if (field === 'revoke_access') {
+    return interaction.reply({
+      components: [
+        new TextDisplayBuilder().setContent('**Remover acesso — Painel Booster**\nSelecione o membro cujo acesso você deseja revogar.'),
+        new ActionRowBuilder().addComponents(new UserSelectMenuBuilder()
+          .setCustomId(`vip_access_revoke_select:${interaction.user.id}`)
+          .setPlaceholder('Selecione um membro')
+          .setMinValues(1)
+          .setMaxValues(1)),
+      ],
+      flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
+    });
+  }
+
+  if (field.startsWith('revoke_confirm:')) {
+    const [, actorId, userId] = field.split(':');
+    if (actorId !== interaction.user.id || !/^\d{17,20}$/.test(userId ?? '')) {
+      return interaction.reply({ content: '❌ Esta confirmação não pertence a você.', ephemeral: true });
+    }
+    return revokeVipForMember(interaction, userId);
+  }
 
   if (field === 'reset') {
     await prisma.guildConfig.upsert({
@@ -1817,10 +1882,11 @@ export default {
         .addChoices(
           { name: 'Abrir configuração (admin)', value: 'config' },
           { name: 'Conceder acesso ao painel (admin)', value: 'dar' },
+          { name: 'Remover acesso ao painel (admin)', value: 'remover' },
         ),
     )
     .addUserOption(option =>
-      option.setName('membro').setDescription('Membro que receberá acesso ao painel (ação: conceder)'),
+      option.setName('membro').setDescription('Membro para conceder ou remover acesso ao painel'),
     )
     .addIntegerOption(option =>
       option
@@ -1857,6 +1923,14 @@ export default {
     }
 
     if (action === 'dar') return grantVip(interaction);
+    if (action === 'remover') {
+      if (!canRevokeVip(interaction)) {
+        return interaction.reply({ content: '❌ Apenas administradores podem remover o acesso.', ephemeral: true });
+      }
+      const user = interaction.options.getUser('membro');
+      if (!user) return interaction.reply({ content: '❌ Selecione o membro que perderá o acesso.', ephemeral: true });
+      return revokeVipForMember(interaction, user.id);
+    }
     return openVipMemberPanel(interaction);
   },
 

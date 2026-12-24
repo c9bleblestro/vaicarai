@@ -85,6 +85,7 @@ import {
   handleVipCallMemberSelect,
   handleVipRoleModal,
   handleVipRoleSelect,
+  handleVipRevokeSelect,
   handleVipRoleRequestButton,
 } from '../commands/loja/vip.js';
 import { handleFishingInteraction } from '../commands/economia/pescaria.js';
@@ -947,6 +948,10 @@ export default {
       // ── TELLONYM: destinatários do formulário ─────────────────────────────
       if (interaction.isUserSelectMenu() && interaction.customId.startsWith('mention_reaction_')) {
         return handleMentionReactionInteraction(interaction);
+      }
+
+      if (interaction.isUserSelectMenu() && interaction.customId.startsWith('vip_access_revoke_select:')) {
+        return handleVipRevokeSelect(interaction);
       }
 
       if (interaction.isUserSelectMenu() && interaction.customId.startsWith('vip_role_give_select:')) {

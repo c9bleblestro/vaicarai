@@ -2,7 +2,7 @@ import { startAlbum } from '../album/activity.js';
 import {startIdentityHistoryCleanup} from '../utils/userIdentityHistory.js';
 import {startInstaAwards} from '../utils/instaAwards.js';
 import {startRocksky} from '../utils/soundRocksky.js';
-import { ActivityType, ChannelType, PermissionFlagsBits } from 'discord.js';
+import { ActivityType, ChannelType, OverwriteType, PermissionFlagsBits } from 'discord.js';
 import { registerSlashCommands } from '../utils/loader.js';
 import { initEmojis } from '../utils/emojiManager.js';
 import prisma from '../database/client.js';
@@ -74,6 +74,13 @@ async function checkExpiredVips(client) {
             || (
               channel.parentId === VIP_CALL_CATEGORY_ID
               && ownerOverwrite?.allow.has(PermissionFlagsBits.Connect)
+              // Invited members receive the same overwrite as the owner.
+              // Never delete a shared call without an unambiguous owner.
+              && [...(channel.permissionOverwrites?.cache?.values() ?? [])]
+                .filter(overwrite => overwrite.type === OverwriteType.Member
+                  && overwrite.id !== client.user.id
+                  && overwrite.allow.has(PermissionFlagsBits.Connect))
+                .every(overwrite => overwrite.id === userId)
             )
           );
       });
