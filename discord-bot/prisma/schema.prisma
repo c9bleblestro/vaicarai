@@ -761,6 +761,14 @@ model VipGrant {
   @@index([expiresAt])
 }
 
+model VipPanelRevocation {
+  guildId   String
+  userId    String
+  revokedAt DateTime @default(now())
+
+  @@id([guildId, userId])
+}
+
 model VipCustomRole {
   id        String   @id @default(cuid())
   guildId   String

@@ -21,7 +21,7 @@ import { loadCommands } from './utils/loader.js';
 import {registerSuperLogs} from './utils/superLogs.js';
 import {ensureEconomyExpansionSchema} from './utils/economyExpansion.js';
 import {ensureSuperLogsSchema} from './utils/superLogsSchema.js';
-import { ensureStaffAutomationSchema, ensureAntiLinkSchema, ensureCallRankSchema, ensureMarriageSchema, ensureChatLevelSchema, ensureInteractionStreakSchema, ensureTicketInviteTemplateSchema, ensureReactionTriggerSchema, ensureCommunityRadioSchema, ensureProfileStudioSchema, ensurePetLifeSchema, ensureInstaVoteSchema } from './database/client.js';
+import prisma, { ensureStaffAutomationSchema, ensureAntiLinkSchema, ensureCallRankSchema, ensureMarriageSchema, ensureChatLevelSchema, ensureInteractionStreakSchema, ensureTicketInviteTemplateSchema, ensureReactionTriggerSchema, ensureCommunityRadioSchema, ensureProfileStudioSchema, ensurePetLifeSchema, ensureInstaVoteSchema } from './database/client.js';
 import { migrateIllustratedPetCatalog } from './utils/petCatalogV2.js';
 import { ensureCommandFine } from './utils/commandFine.js';
 import { applyRequestedCoupleStreakAdjustment } from './utils/interactionStreakAdjustment.js';
@@ -31,6 +31,7 @@ import path from 'path';
 import {detectPresence,installRawRpc} from './utils/soundPresence.js';
 import { ensurePromotionSchema, enablePromotionPresence, installPromotion } from './utils/promotionService.js';
 import { startBannerServer } from './utils/shopData.js';
+import { ensureVipPanelRevocationSchema } from './utils/vipAccess.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -82,6 +83,7 @@ process.on('uncaughtException',  err    => console.error('[UNCAUGHT EXCEPTION]',
 
 (async () => {
   try {
+    await ensureVipPanelRevocationSchema(prisma);
     await ensureAntiLinkSchema();
     await ensureStaffAutomationSchema();
     await ensureMarriageSchema();
