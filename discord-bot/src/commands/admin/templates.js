@@ -1,25 +1,22 @@
+import { MessageFlags, PermissionFlagsBits as P, SlashCommandBuilder } from 'discord.js';
 import {
-  ActionRowBuilder,
-  ButtonBuilder,
-  ButtonStyle,
-  MessageFlags,
-  ModalBuilder,
-  PermissionFlagsBits as P,
-  SlashCommandBuilder,
-  TextInputBuilder,
-  TextInputStyle,
-} from 'discord.js';
-import { colorsPanel, rulesPanel, rulesText, text, tones } from '../../utils/templatePanels.js';
+  colorsPanel,
+  rulesPanel,
+  rulesText,
+  text,
+  tones,
+  decorateRules,
+  defaultFooter,
+  PanelError,
+  ensure,
+  readPanel,
+} from '../../utils/templatePanels.js';
+import { editor, preview, change, attachArt } from '../../utils/templateEditor.js';
 
-const drafts = new Map();
-const busy = new Set();
+const drafts = new Map(),
+  busy = new Set();
 const privateFlags = { flags: MessageFlags.Ephemeral };
 const notice = (i, content) => i.reply({ ...privateFlags, content, allowedMentions: { parse: [] } });
-const button = (id, label, style) =>
-  new ButtonBuilder()
-    .setCustomId('tpl444:' + id)
-    .setLabel(label)
-    .setStyle(style);
 const finished = (message) => ({
   components: [text(message)],
   flags: MessageFlags.IsComponentsV2,
@@ -28,26 +25,27 @@ const finished = (message) => ({
 });
 const permitted = (i, colors) =>
   i.memberPermissions?.has(P.ManageMessages) && (!colors || i.memberPermissions.has(P.ManageRoles));
-const cannotSend = (i, colors) => {
-  if (
-    !i.channel?.isSendable() ||
-    !i.appPermissions?.has([
-      P.AttachFiles,
-      P.ViewChannel,
-      i.channel.isThread() ? P.SendMessagesInThreads : P.SendMessages,
-    ])
-  )
-    return 'O bot precisa poder ver o canal, enviar mensagens e anexar arquivos.';
-  if (colors && !i.guild.members.me?.permissions.has(P.ManageRoles))
-    return 'O bot precisa da permissão Gerenciar Cargos.';
-  return null;
-};
-
+function checkAccess(i, colors, editing) {
+  ensure(permitted(i, colors), 'Você precisa de Gerenciar Mensagens e, para cores, Gerenciar Cargos.');
+  ensure(
+    i.channel?.isSendable() &&
+      i.appPermissions?.has([
+        P.AttachFiles,
+        P.ViewChannel,
+        i.channel.isThread() ? P.SendMessagesInThreads : P.SendMessages,
+      ]),
+    'O bot precisa poder ver o canal, enviar mensagens e anexar arquivos.',
+  );
+  ensure(
+    !editing || i.appPermissions.has(P.ReadMessageHistory),
+    'O bot precisa de Ler histórico de mensagens.',
+  );
+  ensure(!colors || i.guild.members.me?.permissions.has(P.ManageRoles), 'O bot precisa de Gerenciar Cargos.');
+}
 export function cosmetic(guild, role, slot) {
   return Boolean(
     role &&
-      tones[slot] &&
-      role.name === tones[slot].name &&
+      (slot === undefined || tones[slot]?.name === role.name) &&
       role.editable &&
       !role.managed &&
       role.id !== guild.id &&
@@ -55,69 +53,68 @@ export function cosmetic(guild, role, slot) {
       !guild.channels.cache.some((c) => c.permissionOverwrites?.cache.has(role.id)),
   );
 }
-
-class PanelError extends Error {}
-async function findPalette(i) {
+function checkRole(i, role) {
+  ensure(
+    cosmetic(i.guild, role) &&
+      (i.guild.ownerId === i.user.id || i.member.roles.highest.comparePositionTo(role) > 0),
+    'Escolha um cargo de cor abaixo de você e do bot, sem permissões ou regras de canal.',
+  );
+  return { id: role.id, name: role.name };
+}
+async function initialPalette(i) {
   const roles = await i.guild.roles.fetch();
-  return tones.map(({ name }, slot) => {
+  return tones.map(({ name, color }) => {
     const matches = roles.filter((r) => r.name === name);
-    if (!matches.size) return null;
-    const role = matches.first();
-    if (
-      matches.size !== 1 ||
-      !cosmetic(i.guild, role, slot) ||
-      (i.guild.ownerId !== i.user.id && i.member.roles.highest.comparePositionTo(role) <= 0)
-    ) {
-      throw new PanelError(
-        'Confira o cargo **' +
-          name +
-          '**. Use um único cargo por nome, sem permissões ou regras de canal, abaixo de você e do bot.',
-      );
-    }
-    return role;
+    const r = matches.first();
+    if (!r) return { name, color };
+    return { name, id: r.id, conflict: matches.size !== 1 };
   });
 }
 
-function preview(d) {
-  const panel = d.colors ? colorsPanel(d.roles, true) : rulesPanel(d);
-  const count = d.roles.filter((r) => !r).length;
-  const controls = new ActionRowBuilder();
-  if (!d.colors) controls.addComponents(button('edit:' + d.id, 'Editar textos', ButtonStyle.Secondary));
-  controls.addComponents(
-    button('publish:' + d.id, count ? 'Criar ' + count + ' e publicar' : 'Publicar', ButtonStyle.Success),
-    button('cancel:' + d.id, 'Cancelar', ButtonStyle.Secondary),
-  );
-  const note = d.colors
-    ? 'As estrelas seguem a ordem dos tons. Cargos existentes: ' +
-      (9 - count) +
-      '. Novos cargos sem permissões: ' +
-      count +
-      '.'
-    : 'Confira o nome, a data e as regras antes de publicar.';
-  panel.components.push(text('-# Prévia privada • <#' + d.channelId + '> • 12 min\n-# ' + note), controls);
-  return { ...panel, attachments: [] };
-}
-
-function editor(d) {
-  const modal = new ModalBuilder().setTitle('Editar regras').setCustomId('tpl444:save:' + d.id);
-  for (const [key, label, max] of [
-    ['owner', 'Título ou nome do dono', 32],
-    ['date', 'Data', 18],
-    ['rules', 'Regras • uma por linha', 1200],
-  ]) {
-    modal.addComponents(
-      new ActionRowBuilder().addComponents(
-        new TextInputBuilder()
-          .setCustomId(key)
-          .setLabel(label)
-          .setRequired(true)
-          .setStyle(key === 'rules' ? TextInputStyle.Paragraph : TextInputStyle.Short)
-          .setMaxLength(max)
-          .setValue(d[key]),
-      ),
-    );
+async function findMessage(i) {
+  const input = i.options.getString('mensagem')?.trim();
+  let target, panel;
+  if (input) {
+    const link =
+      /^https:\/\/(?:(?:ptb|canary)\.)?discord(?:app)?\.com\/channels\/(\d+)\/(\d+)\/(\d+)\/?(?:\?[^ ]*)?$/.exec(
+        input,
+      );
+    if (link)
+      ensure(
+        link[1] === i.guildId && link[2] === i.channelId,
+        'Abra /templates editar no mesmo canal do painel.',
+      );
+    const id = link?.[3] ?? input;
+    ensure(/^\d{15,22}$/.test(id), 'Cole o link da mensagem ou o ID do painel.');
+    target = await i.channel.messages.fetch({ message: id, force: true }).catch(() => null);
+    panel = readPanel(target, i.client.user.id);
+  } else {
+    const messages = await i.channel.messages.fetch({ limit: 100 });
+    for (const m of messages.values()) {
+      panel = readPanel(m, i.client.user.id);
+      if (panel) {
+        target = m;
+        break;
+      }
+    }
   }
-  return modal;
+  ensure(
+    panel,
+    'Não achei um painel de /templates neste canal. Use /templates editar com o link da mensagem original do bot.',
+  );
+  checkAccess(i, panel.colors, true);
+  return { ...panel, target: target.id, version: target.editedTimestamp ?? null };
+}
+async function currentMessage(i, d) {
+  if (!d.target) return null;
+  const msg = await i.channel.messages.fetch({ message: d.target, force: true }).catch(() => null);
+  ensure(
+    msg &&
+      readPanel(msg, i.client.user.id)?.colors === d.colors &&
+      (msg.editedTimestamp ?? null) === d.version,
+    'A mensagem mudou ou foi removida. Abra /templates editar novamente para usar a última versão.',
+  );
+  return msg;
 }
 
 export default {
@@ -131,32 +128,62 @@ export default {
       s.setName('regras').setDescription('Regras com banner, divisória e textos editáveis'),
     )
     .addSubcommand((s) =>
-      s.setName('cores').setDescription('Nove cores com botões ✦ • requer Gerenciar Cargos'),
+      s.setName('cores').setDescription('Painel de cargos de cor com botões personalizáveis'),
+    )
+    .addSubcommand((s) =>
+      s
+        .setName('editar')
+        .setDescription('Editar um painel já publicado neste canal')
+        .addStringOption((o) =>
+          o
+            .setName('mensagem')
+            .setDescription('Link ou ID da mensagem. Em branco, usa o painel mais recente do canal.')
+            .setRequired(false),
+        ),
     ),
   async execute(i) {
-    const colors = i.options.getSubcommand() === 'cores';
-    if (!i.inCachedGuild() || !permitted(i, colors))
-      return notice(i, 'Você precisa de Gerenciar Mensagens e, para cores, Gerenciar Cargos.');
-    const issue = cannotSend(i, colors);
-    if (issue) return notice(i, issue);
+    if (!i.inCachedGuild()) return notice(i, 'Abra o painel no servidor.');
+    const mode = i.options.getSubcommand();
     await i.deferReply(privateFlags);
     try {
+      checkAccess(i, mode === 'cores', mode === 'editar');
       const d = {
         id: i.id,
         userId: i.user.id,
         guildId: i.guildId,
         channelId: i.channelId,
-        colors,
-        roles: colors ? await findPalette(i) : [],
-        owner: 'Owner',
-        rules: rulesText,
-        date: i.guild.createdAt
-          .toLocaleDateString('en-US', { timeZone: 'UTC', month: '2-digit', day: '2-digit', year: '2-digit' })
-          .replaceAll('/', '.'),
+        colors: mode === 'cores',
+        slots: [],
       };
+      if (mode === 'editar') Object.assign(d, await findMessage(i));
+      else if (d.colors)
+        Object.assign(d, {
+          slots: await initialPalette(i),
+          border: 0x28282c,
+          bottom: null,
+          heading: '',
+          footer: '',
+        });
+      else
+        Object.assign(
+          d,
+          decorateRules({
+            owner: 'Owner',
+            rules: rulesText,
+            date: i.guild.createdAt
+              .toLocaleDateString('en-US', {
+                timeZone: 'UTC',
+                month: '2-digit',
+                day: '2-digit',
+                year: '2-digit',
+              })
+              .replaceAll('/', '.'),
+          }),
+          { footer: defaultFooter },
+        );
       drafts.set(d.id, d);
       setTimeout(() => drafts.delete(d.id), 12 * 60 * 1000).unref();
-      await i.editReply(preview(d));
+      await i.editReply(preview(d, i.guild));
     } catch (e) {
       drafts.delete(i.id);
       if (!(e instanceof PanelError)) console.error('[templates] prévia', e.code ?? e.name);
@@ -164,61 +191,77 @@ export default {
         content:
           e instanceof PanelError
             ? e.message
-            : 'Não foi possível preparar a prévia. Confira as permissões do bot.',
+            : 'Não consegui abrir a prévia. Confira as permissões e as imagens.',
       });
     }
   },
 };
 
+async function materializeRoles(i, d) {
+  const roles = await i.guild.roles.fetch();
+  const missing = [];
+  for (const slot of d.slots) {
+    if (slot.id) {
+      ensure(!slot.conflict, 'Há cargos com nomes repetidos. Escolha o cargo correto pelo menu.');
+      checkRole(i, roles.get(slot.id));
+    } else {
+      ensure(
+        !d.target && tones.some((t) => t.name === slot.name && t.color === slot.color),
+        'Selecione um cargo existente.',
+      );
+      ensure(
+        !roles.some((r) => r.name === slot.name),
+        'Já existe um cargo com o nome ' + slot.name + '. Selecione-o no menu.',
+      );
+      missing.push(slot);
+    }
+  }
+  for (const slot of missing) {
+    const r = await i.guild.roles.create({
+      name: slot.name,
+      colors: { primaryColor: slot.color },
+      permissions: [],
+      mentionable: false,
+      hoist: false,
+      reason: 'Painel de cores autorizado por ' + i.user.id,
+    });
+    slot.id = r.id;
+  }
+}
+
 async function publish(i, d) {
-  const issue = cannotSend(i, d.colors);
-  if (issue) return notice(i, issue);
   const key = 'publish:' + d.guildId + ':' + d.colors;
-  if (busy.has(key)) return notice(i, 'Aguarde a publicação em andamento.');
+  if (busy.has(key)) return notice(i, 'Aguarde a alteração em andamento.');
   busy.add(key);
-  drafts.delete(d.id);
-  let posted,
-    created = 0;
+  let posted;
   try {
     await i.deferUpdate();
-    let panel;
-    if (d.colors) {
-      const roles = await findPalette(i);
-      if (roles.some((r, k) => r?.id !== d.roles[k]?.id))
-        throw new PanelError('Os cargos mudaram. Confira uma nova prévia com /templates cores.');
-      for (const [slot, tone] of tones.entries()) {
-        if (roles[slot]) continue;
-        roles[slot] = await i.guild.roles.create({
-          name: tone.name,
-          colors: { primaryColor: tone.color },
-          permissions: [],
-          mentionable: false,
-          hoist: false,
-          reason: 'Painel de cores autorizado por ' + i.user.id,
-        });
-        created++;
-      }
-      panel = colorsPanel(roles, false);
-    } else panel = rulesPanel(d);
-    posted = await i.channel.send({ ...panel, nonce: d.id, enforceNonce: true });
-    await i.editReply(finished('✦ [Painel publicado](' + posted.url + ')'));
+    checkAccess(i, d.colors, !!d.target);
+    const data = await attachArt(d);
+    if (d.colors) await materializeRoles(i, d);
+    const panel = d.colors ? colorsPanel(data, false) : rulesPanel(data);
+    const target = await currentMessage(i, d);
+    posted = target
+      ? await target.edit({ ...panel, attachments: [] })
+      : await i.channel.send({ ...panel, nonce: d.id, enforceNonce: true });
+    drafts.delete(d.id);
+    await i.editReply(
+      finished('✦ [Painel ' + (target ? 'atualizado' : 'publicado') + '](' + posted.url + ')'),
+    );
   } catch (e) {
-    if (!(e instanceof PanelError)) console.error('[templates] publicar', e.code ?? e.name);
+    if (!(e instanceof PanelError)) console.error('[templates] salvar', e.code ?? e.name);
     if (posted) return;
     const message =
       e instanceof PanelError
         ? e.message
-        : 'Confira o canal e as permissões antes de repetir /templates. Cargos criados nesta tentativa: ' +
-          created +
-          '.';
+        : 'Não consegui salvar. Confira o canal, as imagens e as permissões antes de tentar de novo.';
     if (!i.deferred) return notice(i, message);
-    await i.editReply(finished(message));
+    await i.followUp({ ...privateFlags, content: message, allowedMentions: { parse: [] } });
   } finally {
     busy.delete(key);
   }
 }
-
-async function toggle(i, slot, id) {
+async function toggle(i, id) {
   const key = i.guildId + ':' + i.user.id;
   if (busy.has(key)) return notice(i, 'Aguarde a troca anterior.');
   busy.add(key);
@@ -226,7 +269,10 @@ async function toggle(i, slot, id) {
     await i.deferReply(privateFlags);
     const roles = await i.guild.roles.fetch();
     const selected = roles.get(id);
-    if (!cosmetic(i.guild, selected, slot))
+    if (
+      !i.message.components.some((row) => row.components?.some((b) => b.customId === i.customId)) ||
+      !cosmetic(i.guild, selected)
+    )
       return await i.editReply('Cor indisponível. Peça à equipe para conferir o cargo e a hierarquia.');
     const member = await i.guild.members.fetch({ user: i.user.id, force: true });
     const remove = member.roles.cache.has(id);
@@ -242,7 +288,7 @@ async function toggle(i, slot, id) {
             match &&
             match[2] !== id &&
             member.roles.cache.has(match[2]) &&
-            cosmetic(i.guild, roles.get(match[2]), Number(match[1]))
+            cosmetic(i.guild, roles.get(match[2]))
           )
             old.push(match[2]);
         }
@@ -261,25 +307,41 @@ async function toggle(i, slot, id) {
 
 export async function handleTemplate(i) {
   if (!i.inCachedGuild()) return notice(i, 'Abra o painel no servidor.');
-  const [, action, id, roleId] = i.customId.split(':');
-  if (action === 'tone' && i.isButton() && i.message.author.id === i.client.user.id)
-    return toggle(i, Number(id), roleId);
+  const [, action, id, extra] = i.customId.split(':');
+  if (action === 'tone' && i.isButton() && i.message.author.id === i.client.user.id && /^[0-8]$/.test(id))
+    return toggle(i, extra);
   const d = drafts.get(id);
   if (!d || d.userId !== i.user.id || d.guildId !== i.guildId || d.channelId !== i.channelId)
     return notice(i, 'Prévia expirada. Abra /templates novamente.');
-  if (action === 'cancel') {
-    drafts.delete(id);
-    return i.update(finished('Prévia cancelada. Nada foi publicado.'));
+  const lock = 'draft:' + id;
+  if (busy.has(lock)) return notice(i, 'Aguarde a atualização da prévia.');
+  busy.add(lock);
+  try {
+    if (action === 'cancel') {
+      drafts.delete(id);
+      return await i.update(finished('Prévia cancelada. Nenhuma mensagem foi alterada.'));
+    }
+    checkAccess(i, d.colors, !!d.target);
+    if (action === 'publish' && i.isButton()) return await publish(i, d);
+    if (['edit', 'layout', 'media', 'pick'].includes(action))
+      return await i.showModal(editor(d, action, i.values?.[0], i.guild));
+    if (i.isModalSubmit()) {
+      const updated = change(d, action, extra, i.fields, (role) => checkRole(i, role));
+      await i.update(preview(updated, i.guild));
+      drafts.set(id, updated);
+      return;
+    }
+    return notice(i, 'Abra uma nova prévia com /templates.');
+  } catch (e) {
+    if (!(e instanceof PanelError)) console.error('[templates] editor', e.code ?? e.name);
+    if (!i.deferred && !i.replied)
+      return notice(
+        i,
+        e instanceof PanelError
+          ? e.message
+          : 'Confira os campos e tente de novo. O painel original não foi alterado.',
+      );
+  } finally {
+    busy.delete(lock);
   }
-  if (!permitted(i, d.colors)) return notice(i, 'Você não tem permissão para publicar este painel.');
-  if (action === 'publish' && i.isButton()) return publish(i, d);
-  if (action === 'edit' && !d.colors) return i.showModal(editor(d));
-  if (action === 'save' && !d.colors && i.isModalSubmit()) {
-    const values = ['owner', 'date', 'rules'].map((k) => i.fields.getTextInputValue(k).trim());
-    if (values.some((v) => !v) || values[2].split('\n').length > 15)
-      return notice(i, 'Preencha todos os campos e use até 15 linhas de regras.');
-    [d.owner, d.date, d.rules] = values;
-    return i.update(preview(d));
-  }
-  return notice(i, 'Abra uma nova prévia com /templates.');
 }
