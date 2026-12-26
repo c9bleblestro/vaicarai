@@ -1,3 +1,5 @@
+import { resolveFmLink } from '../src/utils/fmLinks.js';
+import { lookupCatalog, spotifyReferences } from '../src/utils/fmCatalog.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { resolveFmTrack, matchCatalog, rankCandidates, safeArtworkUrl, candidateScore } from '../src/utils/fmTracks.js';
@@ -73,7 +75,7 @@ test('pesquisa independente encontra mesmo quando play-dl falha e não para no p
     inspect:async()=>found,catalog:async()=>[album]
   });
   assert.equal(result.url,found.url);
-  assert.deepEqual(calls,[['soundcloud',15],['youtube',15]]);
+  assert.deepEqual(calls,[['youtube',15],['soundcloud',15]]);
 });
 test('nome parcial e erro de digitação recebem opções verificadas',async()=>{
   assert.ok(candidateScore('die for yuo the weeknd',song)>0);
@@ -98,4 +100,99 @@ test('menu de seleção serializa opções reais e mantém a ação separada',as
   assert.equal(menu.custom_id,'fm:choose:id');
   assert.equal(menu.options[0].label,'Die For You');
   assert.match(menu.options[0].description,/The Weeknd/);
+});
+
+test('links regionais, URI, embeds, Shorts, música e links longos do Discord',async()=>{
+  const id=sp.split('/').at(-1);
+  for(const value of ['<'+sp+'?si=xyz>',sp.replace('/track/','/intl-pt/track/'),sp.replace('/track/','/embed/track/'),'spotify:track:'+id]){
+    assert.equal(validQuery(value),true);
+    assert.equal(await resolveFmLink(value),sp);
+  }
+  for(const value of ['https://music.youtube.com/watch?v=abcdefghijk&list=RD1','https://youtu.be/abcdefghijk?si=abc','https://m.youtube.com/shorts/abcdefghijk','https://www.youtube.com/embed/abcdefghijk',yt+'&list='+'b'.repeat(350)]){
+    assert.equal(validQuery(value),true);
+    assert.equal(await resolveFmLink(value),yt);
+  }
+  for(const link of ['https://open.spotify.com/intl-pt/album/1234567890123456789012','https://open.spotify.com.evil.invalid/track/1234567890123456789012','spotify:playlist:1234567890123456789012','https://user@youtu.be/abcdefghijk','https://youtube.com/playlist?list=x','https://youtu.be/abcdefghijk/wrong','q'.repeat(251)])assert.equal(validQuery(link),false);
+});
+test('links curtos só seguem redirecionamentos conhecidos da própria plataforma',async()=>{
+  const short='https://spotify.link/abc123';
+  const redirect=location=>new Response(null,{status:302,headers:{location}});
+  assert.equal(await resolveFmLink(short,async()=>redirect(sp+'?si=123')),sp);
+  assert.equal(await resolveFmLink('https://on.soundcloud.com/12345',async()=>redirect(sc)),sc);
+  let calls=0;
+  for(const target of ['https://127.0.0.1/','https://example.invalid/path',yt,short]){
+    await assert.rejects(resolveFmLink(short,async(url,opts)=>{calls++;assert.equal(opts.redirect,'manual');assert.equal(url,short);return redirect(target);}),/link curto/);
+  }
+  assert.equal(calls,4);
+});
+test('nome prioriza consulta de catálogo e YouTube, sem pesquisar no SoundCloud quando há correspondência',async()=>{
+  const calls=[];
+  const result=await resolveFmTrack('Die For You The Weeknd',{
+    lookup:async()=>{calls.push('spotify');return [{title:song.title,artist:song.uploader,spotify:sp}];},
+    discover:async(q,p)=>{calls.push(p);return [{...song,url:yt}];},
+    inspect:async url=>({...song,url}),catalog:async()=>[],
+    search:async()=>{calls.push('soundcloud');return [song];}
+  });
+  assert.deepEqual(calls.sort(),['spotify','youtube']);
+  assert.equal(result.url,yt);assert.equal(result.spotifyUrl,sp);
+});
+test('Spotify regional usa YouTube primeiro e conserva a referência no servidor correto',async()=>{
+  const calls=[];
+  const result=await resolveFmTrack(sp.replace('/track','/intl-pt/track'),{
+    guildId:'test-guild',lookup:async()=>[],spotify:async url=>{calls.push(url);return {title:song.title,artist:song.uploader};},
+    discover:async(q,p)=>{calls.push(p);return [{...song,url:yt}];},inspect:async url=>({...song,url}),catalog:async()=>[]
+  });
+  assert.deepEqual(calls,[sp,'youtube']);
+  assert.equal(result.requestedPlatform,'spotify');assert.equal(result.platform,'youtube');
+  assert.equal(spotifyReferences('test-guild')[0].spotify,sp);assert.deepEqual(spotifyReferences('other-guild'),[]);
+});
+test('se o Spotify não informa artista, a pessoa escolhe a versão confirmada',async()=>{
+  await assert.rejects(resolveFmTrack(sp,{lookup:async()=>[],spotify:async()=>({title:song.title}),search:async()=>[song],inspect:async()=>song,catalog:async()=>[]}),
+    e=>e.code==='FM_CHOOSE_TRACK'&&e.suggestions[0].url===sc&&e.suggestions[0].spotifyRequest===sp);
+});
+test('falha no catálogo e restrição no YouTube preservam a opção SoundCloud',async()=>{
+  const calls=[];
+  const result=await resolveFmTrack('Die For You The Weeknd',{
+    lookup:async()=>{throw Error('indisponível');},
+    discover:async(q,p)=>{calls.push(p);return p==='youtube'?[{...song,url:yt}]:[];},
+    inspect:async url=>{if(url===yt)throw fmSourceError('SOURCE_RESTRICTED');return song;},
+    search:async()=>[song],catalog:async()=>[]
+  });
+  assert.equal(result.url,sc);assert.deepEqual(calls,['youtube','soundcloud']);
+});
+test('catálogo opcional aceita só links de faixas e ignora resultados sem identificação',async()=>{
+  const previous=process.env.MUSICFETCH_TOKEN;
+  try{
+    process.env.MUSICFETCH_TOKEN='test-only';
+    const item={name:song.title,artists:[{name:song.uploader}],services:{spotify:{link:sp},youtube:{link:yt}}};
+    const request=async(url,options)=>{
+      assert.equal(url.hostname,'api.musicfetch.io');
+      assert.equal(options.redirect,'error');
+      return Response.json({result:url.pathname==='/url'?item:{tracks:[item,{name:'Inválido'}]}});
+    };
+    for(const input of [sp,song.title]){
+      assert.deepEqual(await lookupCatalog(input,request),[{title:song.title,artist:song.uploader,spotify:sp,youtube:yt}]);
+    }
+  }finally{
+    if(previous==null)delete process.env.MUSICFETCH_TOKEN;else process.env.MUSICFETCH_TOKEN=previous;
+  }
+});
+test('se o áudio não iniciar aceita só alternativa compatível e nunca repete o YouTube',async()=>{
+  const {alternativeForFailedTrack}=await import('../src/utils/fmTracks.js');
+  const input={...song,url:yt,platform:'youtube'};
+  const result=await alternativeForFailedTrack(input,{discover:async()=>[],search:async()=>[song],inspect:async()=>song});
+  assert.equal(result.platform,'soundcloud');assert.equal(result.sourceFallback,true);
+  assert.equal(await alternativeForFailedTrack(result),null);
+  await assert.rejects(alternativeForFailedTrack(input,{discover:async()=>[],search:async()=>[{...song,title:'Die For You Remix'}],inspect:async()=>song}));
+});
+test('origem da faixa é explícita e duração do campo suporta compartilhamentos longos',async()=>{
+  const {fmSourceLabel,createFmRequestItem}=await import('../src/utils/communityRadio.js');
+  const {buildRequestModal}=await import('../src/commands/general/fm.js');
+  const req=await createFmRequestItem({query:sp,userId:'a',name:'A',guildId:'server'},async(q,opts)=>{
+    assert.equal(q,sp);assert.equal(opts.guildId,'server');
+    return {...song,platform:'youtube',url:yt,requestedPlatform:'spotify',spotifyUrl:sp,sourceFallback:true};
+  });
+  assert.equal(fmSourceLabel(req.track),'Pedido do Spotify · áudio via YouTube');
+  assert.equal(req.track.spotifyUrl,sp);
+  assert.equal(buildRequestModal().toJSON().components[0].components[0].max_length,2048);
 });

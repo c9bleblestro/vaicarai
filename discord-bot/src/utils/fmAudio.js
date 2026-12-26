@@ -5,31 +5,12 @@ import { fileURLToPath } from 'node:url';
 import { createAudioResource, StreamType } from '@discordjs/voice';
 import { isVoiceConfigured, textToSpeech } from './voiceAiManager.js';
 
+import { trackPlatform, validQuery, validTrackUrl } from './fmLinks.js';
+
 const localYtdlp=fileURLToPath(new URL('../../.venv/bin/yt-dlp',import.meta.url));
 const vendorDir=fileURLToPath(new URL('../../vendor/fm-extractor/',import.meta.url));
 const runFile=promisify(execFile);
-const youtubeHosts=['youtube.com','www.youtube.com','m.youtube.com','music.youtube.com','youtu.be'];
-const soundcloudHosts=['soundcloud.com','www.soundcloud.com','m.soundcloud.com'];
-export function trackPlatform(value){
-  try{
-    const u=new URL(value);
-    if(u.protocol!=='https:'||u.username||u.password||u.port)return null;
-    const paths=u.pathname.split('/').filter(Boolean);
-    if(soundcloudHosts.includes(u.hostname)&&paths.length===2&&paths[1]!=='sets')return 'soundcloud';
-    if(youtubeHosts.includes(u.hostname)){
-      const id=u.hostname==='youtu.be'?paths[0]:u.pathname==='/watch'?u.searchParams.get('v'):paths[0]==='shorts'?paths[1]:null;
-      if(/^[a-zA-Z0-9_-]{11}$/.test(id??''))return 'youtube';
-    }
-    if(u.hostname==='open.spotify.com'&&paths[0]==='track'&&/^[a-zA-Z0-9]{22}$/.test(paths[1]??'')&&paths.length===2)return 'spotify';
-  }catch{}
-  return null;
-}
-export function validTrackUrl(value){return ['youtube','soundcloud'].includes(trackPlatform(value));}
-export function validQuery(value){
-  const q=String(value??'').trim();
-  if(!q||q.length>250)return false;
-  return /[a-z][a-z0-9+.-]*:\/\//i.test(q)?Boolean(trackPlatform(q)):true;
-}
+export { trackPlatform, validQuery, validTrackUrl };
 export function extractorInvocation(){
   if(process.env.YT_DLP_PATH?.trim())return {command:process.env.YT_DLP_PATH.trim(),prefix:[]};
   // Pure Python package copied into the deployed app, independent of venv shebangs.
@@ -49,7 +30,7 @@ export function fmSourceError(code){
   const messages={
     EXTRACTOR_MISSING:'O reprodutor de músicas não está instalado no ambiente da rádio. A administração pode conferir /fm diagnostico.',
     SOURCE_TIMEOUT:'A fonte de áudio demorou demais para responder. Tente novamente.',
-    SOURCE_RESTRICTED:'A plataforma não autorizou a reprodução pelo servidor. Tente uma versão pública no SoundCloud.',
+    SOURCE_RESTRICTED:'A plataforma não autorizou a reprodução pelo servidor. Tente pesquisar pelo nome e artista.',
     FORMAT_UNAVAILABLE:'A fonte não forneceu um formato de áudio compatível.',
     SOURCE_UNAVAILABLE:'Essa faixa está indisponível para a rádio. Tente outro link público ou pesquise pelo nome e artista.',
   };
@@ -140,8 +121,8 @@ export function speechText(item){
   const clean=v=>String(v??'').replace(/https?:\/\/\S+|<[^>]*>/g,'').replace(/[\x00-\x1f*_~`#]/g,' ').trim().slice(0,240);
   const title=clean(item.track.title),sender=item.anonymous?'Uma pessoa anônima':clean(item.requesterName)||'Um ouvinte';
   return item.recipientName
-    ? 'Você está na Substancy FM. '+sender+' dedica '+title+' para '+clean(item.recipientName)+'. '+clean(item.message)
-    : 'Substancy FM. Agora, '+title+', um pedido de '+sender+'.';
+    ? 'Você está na Nicotine FM. '+sender+' dedica '+title+' para '+clean(item.recipientName)+'. '+clean(item.message)
+    : 'Nicotine FM. Agora, '+title+', um pedido de '+sender+'.';
 }
 function deadline(p,ms){
   let timer;return Promise.race([p,new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error('Tempo de voz excedido')),ms);})]).finally(()=>clearTimeout(timer));

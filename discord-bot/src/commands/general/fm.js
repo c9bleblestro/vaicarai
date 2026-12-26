@@ -6,8 +6,9 @@ import {
   TextInputBuilder, TextInputStyle, escapeMarkdown,
 } from 'discord.js';
 import prisma from '../../database/client.js';
+import { rememberSpotify } from '../../utils/fmCatalog.js';
 import { checkFmRuntime } from '../../utils/fmAudio.js';
-import { fmSessions, startFm, stopFm, rankQueue, STATIONS, canDj, resolveStartVoice } from '../../utils/communityRadio.js';
+import { fmSourceLabel, fmSessions, startFm, stopFm, rankQueue, STATIONS, canDj, resolveStartVoice } from '../../utils/communityRadio.js';
 
 const PRIVATE=MessageFlags.Ephemeral;
 const clip=(v,n=120)=>String(v??'').slice(0,n);
@@ -21,7 +22,7 @@ const inVoice=(member,s)=>member?.voice?.channelId===s.config.voiceChannelId;
 const friendly=e=>clip(e?.message||'Não foi possível concluir a ação.',350);
 function panelLink(s){return s.config.textChannelId&&s.config.panelMessageId?'https://discord.com/channels/'+s.guild.id+'/'+s.config.textChannelId+'/'+s.config.panelMessageId:null;}
 function panelNotice(s){return panelLink(s)?'Painel: '+panelLink(s):'Nenhum painel publicado. Use /fm painel no canal desejado.';}
-function startNotice(s){return '✅ Nicotine FM conectada em <#'+s.config.voiceChannelId+'>!'+(s.openingItem?'\nPrimeira música: **'+safe(s.openingItem.track.title)+'**'+(s.openingItem.track.sourceFallback?' (versão correspondente no SoundCloud)':''):'\nProgramação automática quando não houver pedidos.')+'\n'+panelNotice(s);}
+function startNotice(s){return '✅ Nicotine FM conectada em <#'+s.config.voiceChannelId+'>!'+(s.openingItem?'\nPrimeira música: **'+safe(s.openingItem.track.title)+'** · '+fmSourceLabel(s.openingItem.track):'\nProgramação automática quando não houver pedidos.')+'\n'+panelNotice(s);}
 function initialRequest(user,member,query){return query?.trim()?{userId:user.id,name:member?.displayName??user.globalName??user.username,query:query.trim()}:null;}
 function selectOption(item){
   return new StringSelectMenuOptionBuilder().setLabel(clip(item.track.title||'Música',100)).setDescription(clip(item.votes.length+' voto(s) • '+item.track.uploader,100)).setValue(item.id);
@@ -38,7 +39,7 @@ export function buildQueuePayload(s,member){
 }
 export function buildRequestModal(recipientId=null,anonymous=false){
   const modal=new ModalBuilder().setCustomId(recipientId?'fm:submit:'+recipientId+':'+(anonymous?'1':'0'):'fm:submit:request').setTitle(recipientId?'Dedicar uma música':'Pedir uma música');
-  modal.addComponents(new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('query').setLabel('Música + artista ou link da faixa').setStyle(TextInputStyle.Short).setMaxLength(250).setRequired(true)));
+  modal.addComponents(new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('query').setLabel('Música + artista ou link da faixa').setPlaceholder('Spotify, YouTube, YouTube Music ou SoundCloud').setStyle(TextInputStyle.Short).setMaxLength(2048).setRequired(true)));
   if(recipientId)modal.addComponents(new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('message').setLabel('Recado público, lido pelo locutor (opcional)').setStyle(TextInputStyle.Paragraph).setMaxLength(240).setRequired(false)));
   return modal;
 }
@@ -46,7 +47,7 @@ async function makeRequest(s,user,member,query,recipient,message,anonymous){
   if(recipient?.user?.bot)throw new Error('Escolha um membro, não um bot.');
   if(recipient&&recipient.id===user.id)throw new Error('Escolha outra pessoa para dedicar a música.');
   const item=await s.request({userId:user.id,name:member?.displayName??user.globalName??user.username,query,recipientName:recipient?.displayName??null,message,anonymous});
-  return '✅ **'+safe(item.track.title)+'** adicionada à fila!'+(item.track.sourceFallback?'\nO link original não liberou o áudio. Encontrei uma versão correspondente no SoundCloud.':'')+(recipient?' A dedicatória aparecerá quando tocar.':'')+'\n'+panelNotice(s);
+  return '✅ **'+safe(item.track.title)+'** adicionada à fila!\n'+fmSourceLabel(item.track)+'.'+(recipient?' A dedicatória aparecerá quando tocar.':'')+'\n'+panelNotice(s);
 }
 const pendingChoices=new Map();
 export function buildTrackChoicePayload(id,tracks){
@@ -73,7 +74,11 @@ async function chooseTrack(i,id){
   if(!t)return i.reply({...textResult('Opção inválida.'),flags:PRIVATE});
   pendingChoices.delete(id);
   await i.deferUpdate();
-  try{return i.editReply({...textResult(await p.action(t.url)),components:[]});}
+  try{
+    const result=await p.action(t.url);
+    if(t.spotifyRequest)rememberSpotify(i.guildId,{spotify:t.spotifyRequest,title:t.title,artist:t.uploader});
+    return i.editReply({...textResult(result),components:[]});
+  }
   catch(e){return i.editReply({...textResult('❌ '+friendly(e)),components:[]});}
 }
 async function memberById(guild,id){if(!/^\d{17,20}$/.test(id??''))return null;return guild.members.fetch(id).catch(()=>null);}
@@ -137,20 +142,20 @@ export async function handleFmInteraction(i){
 async function diagnostic(member){
   if(!admin(member))throw new Error('Apenas a administração pode consultar o diagnóstico.');
   const result=await checkFmRuntime();
-  return ' **Diagnóstico da Nicotine FM**\nExtrator: '+(result.extractor?'✅ '+result.extractor:'❌ indisponível')+'\nFFmpeg: '+(result.ffmpeg?'✅ '+result.ffmpeg:'❌ indisponível')+'\n-# Verifica os executáveis do servidor, não a disponibilidade de cada música.';
+  return ' **Diagnóstico da Nicotine FM**\nExtrator: '+(result.extractor?'✅ '+result.extractor:'❌ indisponível')+'\nFFmpeg: '+(result.ffmpeg?'✅ '+result.ffmpeg:'❌ indisponível')+'\nCatálogo de links Spotify: '+(process.env.MUSICFETCH_TOKEN?.trim()?'configurado':'links individuais e referências locais')+'\n-# O acesso ao áudio depende da faixa e da plataforma.';
 }
 const data=new SlashCommandBuilder().setName('fm').setDescription('Nicotine FM — rádio comunitária e dedicatórias')
   .addSubcommand(sub=>sub.setName('iniciar').setDescription('Admin: configura e liga a rádio oficial')
-    .addStringOption(o=>o.setName('musica').setDescription('Música inicial: nome + artista ou link da faixa').setMaxLength(250))
+    .addStringOption(o=>o.setName('musica').setDescription('Música inicial: nome + artista ou link da faixa').setMaxLength(2048))
     .addChannelOption(o=>o.setName('voz').setDescription('Call da rádio (padrão: sua call atual)').addChannelTypes(ChannelType.GuildVoice))
     .addChannelOption(o=>o.setName('painel').setDescription('Canal do painel (vazio: não publica)').addChannelTypes(ChannelType.GuildText))
     .addStringOption(o=>o.setName('estacao').setDescription('Programação quando a fila estiver vazia').addChoices(...stationChoices))
     .addRoleOption(o=>o.setName('dj').setDescription('Cargo autorizado a controlar a programação')))
   .addSubcommand(sub=>sub.setName('pedir').setDescription('Adiciona uma música à fila da rádio')
-    .addStringOption(o=>o.setName('musica').setDescription('Nome + artista ou link de faixa do YouTube, SoundCloud ou Spotify').setMaxLength(250).setRequired(true)))
+    .addStringOption(o=>o.setName('musica').setDescription('Nome + artista ou link de faixa do Spotify, YouTube ou SoundCloud').setMaxLength(2048).setRequired(true)))
   .addSubcommand(sub=>sub.setName('dedicar').setDescription('Dedica uma música a outro membro com recado público')
     .addUserOption(o=>o.setName('membro').setDescription('Quem recebe a dedicatória').setRequired(true))
-    .addStringOption(o=>o.setName('musica').setDescription('Nome + artista ou link de faixa do YouTube, SoundCloud ou Spotify').setRequired(true).setMaxLength(250))
+    .addStringOption(o=>o.setName('musica').setDescription('Nome + artista ou link de faixa do Spotify, YouTube ou SoundCloud').setRequired(true).setMaxLength(2048))
     .addStringOption(o=>o.setName('mensagem').setDescription('Recado público que poderá ser lido pelo locutor').setMaxLength(240))
     .addBooleanOption(o=>o.setName('anonimo').setDescription('Esconder seu nome do público')))
   .addSubcommand(sub=>sub.setName('fila').setDescription('Mostra a fila e permite votar'))
