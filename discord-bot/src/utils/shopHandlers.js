@@ -3,6 +3,8 @@ import {
   ButtonBuilder,
   ButtonStyle,
   ContainerBuilder,
+  SectionBuilder,
+  ThumbnailBuilder,
   TextDisplayBuilder,
   EmbedBuilder,
   MessageFlags,
@@ -1069,7 +1071,7 @@ async function handleGiftModal(interaction, client) {
     .setCustomId(`shop_gt:${target.id}`)
     .setPlaceholder('Selecione o tipo de item')
     .addOptions(
-      new StringSelectMenuOptionBuilder().setLabel('👑 Cargos').setValue('roles').setDescription(`${roles.length} cargos disponíveis`),
+      new StringSelectMenuOptionBuilder().setLabel('👑 Icons de cargo').setValue('roles').setDescription(`${roles.length} cargos disponíveis`),
       new StringSelectMenuOptionBuilder().setLabel('🖼️ Banners').setValue('banners').setDescription('banners disponíveis'),
     );
 
@@ -1170,12 +1172,13 @@ async function handleGiftItemSel(interaction) {
   const target          = await interaction.guild.members.fetch(targetId).catch(() => null);
   if (!target) return interaction.update({ content: '❌ Destinatário não encontrado.', components: [] });
 
-  let name, price, alreadyGifted, canAfford;
+  let name, price, alreadyGifted, canAfford, giftRole;
 
   if (itemType === 'role') {
     const item = await prisma.shopRole.findUnique({ where: { id: ref } });
     if (!item) return interaction.update({ content: '❌ Item não encontrado.', components: [] });
-    name = item.name; price = item.price;
+    giftRole = interaction.guild.roles.cache.get(item.roleId);
+    name = giftRole ? [giftRole.unicodeEmoji, `<@&${giftRole.id}>`].filter(Boolean).join(' ') : item.name; price = item.price;
     alreadyGifted = !!(await prisma.userPurchase.findUnique({
       where: { userId_itemType_itemRef: { userId: targetId, itemType: 'role', itemRef: item.roleId } },
     }));
@@ -1199,7 +1202,7 @@ async function handleGiftItemSel(interaction) {
       `> 👛 Seu saldo: **${totalCoins(eco).toLocaleString('pt-BR')} ${COIN()}**\n` +
       `> 📉 Saldo após: **${(totalCoins(eco) - price).toLocaleString('pt-BR')} ${COIN()}**`
     )
-    .setThumbnail(target.user.displayAvatarURL({ size: 64 }));
+    .setThumbnail(giftRole?.iconURL({ size: 128, extension: 'png' }) || target.user.displayAvatarURL({ size: 64 }));
 
   if (alreadyGifted) embed.setFooter({ text: '⚠️ Destinatário já possui este item!' });
   else if (!canAfford) embed.setFooter({ text: '❌ Saldo insuficiente!' });
@@ -1350,18 +1353,26 @@ async function buildBannerCarousel(b, index, total, eco, owned, cfg = null) {
   };
 }
 
-function buildRoleCarousel(r, index, total, eco, owned, cfg = null) {
+function buildRoleCarousel(r, index, total, eco, owned, cfg = null, role = null) {
   const styles    = getBtnStyles(cfg);
   const canAfford = totalCoins(eco) >= r.price;
 
   const c = new ContainerBuilder();
-  c.addTextDisplayComponents(new TextDisplayBuilder().setContent([
-    `<@&${r.roleId}>`,
+  const icon = role?.iconURL({ size: 128, extension: 'png' });
+  const title = role ? `<@&${role.id}>` : r.name;
+  const details = new TextDisplayBuilder().setContent([
+    role?.unicodeEmoji ? `${role.unicodeEmoji} ${title}` : title,
     r.description || 'Cargo exclusivo do servidor.',
     `${PET_VALUE()} Valor: **${r.price.toLocaleString('pt-BR')} (${formatK(r.price)}) ${COIN()}**`,
     `${PET_BALANCE()} Saldo: **${totalCoins(eco).toLocaleString('pt-BR')} ${COIN()}**`,
     `${index + 1} / ${total} cargos`,
-  ].join('\n')));
+  ].join('\n'));
+  if (icon) {
+    c.addSectionComponents(new SectionBuilder().addTextDisplayComponents(details)
+      .setThumbnailAccessory(new ThumbnailBuilder().setURL(icon).setDescription('Ícone do cargo ' + role.name)));
+  } else {
+    c.addTextDisplayComponents(details);
+  }
 
   const buyBtn = new ButtonBuilder()
     .setCustomId(`shop_buy_role:${r.id}`)
@@ -1480,7 +1491,7 @@ async function handleCarouselRoleNav(interaction) {
   const safeIdx  = Math.min(index, roles.length - 1);
   const ownedSet = new Set(allOwned.map(o => o.itemRef));
   const r        = roles[safeIdx];
-  return interaction.editReply(buildRoleCarousel(r, safeIdx, roles.length, eco, ownedSet.has(r.roleId), cfg));
+  return interaction.editReply(buildRoleCarousel(r, safeIdx, roles.length, eco, ownedSet.has(r.roleId), cfg, interaction.guild.roles.cache.get(r.roleId)));
 }
 
 async function handleCarouselPetNav(interaction) {
@@ -1544,7 +1555,7 @@ function buildShopTypeSelect(roles, allBanners, pets) {
     .setCustomId('shop_type_sel')
     .setPlaceholder('Escolha a categoria')
     .addOptions(
-      new StringSelectMenuOptionBuilder().setLabel('Cargos').setValue('roles').setDescription(`${roles.length} cargos disponíveis`).setEmoji(SHOP_CATEGORY_EMOJI()),
+      new StringSelectMenuOptionBuilder().setLabel('Icons de cargo').setValue('roles').setDescription(`${roles.length} cargos disponíveis`).setEmoji(SHOP_CATEGORY_EMOJI()),
       new StringSelectMenuOptionBuilder().setLabel('Banners').setValue('banners').setDescription(`${allBanners.length} banners disponíveis`).setEmoji(SHOP_CATEGORY_EMOJI()),
       new StringSelectMenuOptionBuilder().setLabel('Pets').setValue('pets').setDescription(`${pets.length} pets disponíveis`).setEmoji(SHOP_CATEGORY_EMOJI()),
       new StringSelectMenuOptionBuilder().setLabel('Armas').setValue('weapons').setDescription(`${ROBBERY_WEAPONS.length} armas para roubos`).setEmoji(SHOP_CATEGORY_EMOJI()),
@@ -1556,7 +1567,7 @@ function _buildComprarPayload(roles, allBanners, pets) {
   const summary = [
     'Selecione uma categoria abaixo.',
     '',
-    `${SHOP_CATEGORY_EMOJI()} **Cargos** — ${roles.length} disponível(is)`,
+    `${SHOP_CATEGORY_EMOJI()} **Icons de cargo** — ${roles.length} disponível(is)`,
     `${SHOP_CATEGORY_EMOJI()} **Banners** — ${allBanners.length} banner(s)`,
     `${SHOP_CATEGORY_EMOJI()} **Pets** — ${pets.length} pet(s)`,
     `${SHOP_CATEGORY_EMOJI()} **Armas** — ${ROBBERY_WEAPONS.length} disponível(is)`,
@@ -1631,7 +1642,7 @@ async function handleTypeSel(interaction) {
       if (!roles.length) return interaction.editReply(errPayload('❌ Nenhum cargo cadastrado ainda.'));
       const ownedSet = new Set(allOwned.map(o => o.itemRef));
       const r = roles[0];
-      return interaction.editReply(buildRoleCarousel(r, 0, roles.length, eco, ownedSet.has(r.roleId), cfg));
+      return interaction.editReply(buildRoleCarousel(r, 0, roles.length, eco, ownedSet.has(r.roleId), cfg, interaction.guild.roles.cache.get(r.roleId)));
     }
 
     if (type === 'banners') {
@@ -1720,7 +1731,10 @@ async function handleItemSel(interaction) {
     const owned    = !!(await prisma.userPurchase.findUnique({ where: { userId_itemType_itemRef: { userId: interaction.user.id, itemType: 'role', itemRef: item.roleId } } }));
     const canAfford = totalCoins(eco) >= item.price;
 
-    const embed = new EmbedBuilder().setColor(SHOP_COLOR).setTitle(`👑 ${item.name}`)
+    const role = interaction.guild.roles.cache.get(item.roleId);
+    const icon = role?.iconURL({ size: 128, extension: 'png' });
+    const embed = new EmbedBuilder().setColor(role?.color || SHOP_COLOR).setTitle(`${role?.unicodeEmoji || '👑'} ${role?.name || item.name}`)
+      .setThumbnail(icon || null)
       .setDescription(item.description ?? 'Cargo exclusivo do servidor.')
       .addFields({ name: '💰 Preço', value: `**${item.price.toLocaleString('pt-BR')} ${COIN()}**`, inline: true }, { name: '👛 Seu Saldo', value: `**${totalCoins(eco).toLocaleString('pt-BR')} ${COIN()}**`, inline: true });
 
