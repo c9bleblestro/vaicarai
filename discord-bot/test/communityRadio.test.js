@@ -53,7 +53,7 @@ test('painel real V2, fila e modais serializam corretamente',()=>{
   assert.equal(parts[1].items[0].media.url,s.current.track.artwork);
   assert.match(JSON.stringify(parts),/Álbum de teste/);
   const json=JSON.stringify(p.components.map(c=>c.toJSON()));
-  assert.match(json,/Substancy FM/);assert.match(json,/Anônimo/);assert.doesNotMatch(json,/Alice/);
+  assert.match(json,/Nicotine FM/);assert.match(json,/Anônimo/);assert.doesNotMatch(json,/Alice/);
   assert.match(json,/0:30/);assert.match(json,/fm:request/);assert.match(json,/discord.com\/channels\/123\/456/);
   assert.equal(p.components[1].toJSON().components.length,5);
   assert.equal(buildQueuePayload(s,{roles:[]}).components[0].toJSON().components[0].options[0].value,'b');
@@ -104,7 +104,7 @@ test('locução local gera pacotes Opus reais sem chave externa', {skip:spawnSyn
   process.env.VOICE_TTS_DISABLED='true';
   let opened;
   try{
-    opened=await openAnnouncement('Substancy FM. Boa noite, ouvintes.');
+    opened=await openAnnouncement('Nicotine FM. Boa noite, ouvintes.');
     let count=0;
     for await(const packet of opened.resource.playStream){if(packet.length)count++;if(count>=5)break;}
     assert.ok(count>=5);

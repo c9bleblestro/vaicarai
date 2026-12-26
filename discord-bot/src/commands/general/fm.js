@@ -15,20 +15,20 @@ const safe=(v,n=120)=>clip(escapeMarkdown(clip(v,n)),n);
 const admin=m=>Boolean(m?.permissions?.has(PermissionFlagsBits.ManageGuild));
 const stationChoices=Object.entries(STATIONS).map(([value,name])=>({name,value}));
 const textResult=content=>({content,allowedMentions:{parse:[],repliedUser:false}});
-const usage='**Substancy FM**\nUse `/fm iniciar` na sua call. Informe uma música se quiser começar por ela. Use `/fm painel` para publicar o painel.\nPedidos: `/fm pedir`, `/fm dedicar`, `/fm fila` ou os botões do painel.';
-const needsRadio='A Substancy FM não está ativa. Peça à administração para usar /fm iniciar.';
+const usage='**Nicotine FM**\nUse `/fm iniciar` na sua call. Informe uma música se quiser começar por ela. Use `/fm painel` para publicar o painel.\nPedidos: `/fm pedir`, `/fm dedicar`, `/fm fila` ou os botões do painel.';
+const needsRadio='A Nicotine FM não está ativa. Peça à administração para usar /fm iniciar.';
 const inVoice=(member,s)=>member?.voice?.channelId===s.config.voiceChannelId;
 const friendly=e=>clip(e?.message||'Não foi possível concluir a ação.',350);
 function panelLink(s){return s.config.textChannelId&&s.config.panelMessageId?'https://discord.com/channels/'+s.guild.id+'/'+s.config.textChannelId+'/'+s.config.panelMessageId:null;}
 function panelNotice(s){return panelLink(s)?'Painel: '+panelLink(s):'Nenhum painel publicado. Use /fm painel no canal desejado.';}
-function startNotice(s){return '✅ Substancy FM conectada em <#'+s.config.voiceChannelId+'>!'+(s.openingItem?'\nPrimeira música: **'+safe(s.openingItem.track.title)+'**'+(s.openingItem.track.sourceFallback?' (versão correspondente no SoundCloud)':''):'\nProgramação automática quando não houver pedidos.')+'\n'+panelNotice(s);}
+function startNotice(s){return '✅ Nicotine FM conectada em <#'+s.config.voiceChannelId+'>!'+(s.openingItem?'\nPrimeira música: **'+safe(s.openingItem.track.title)+'**'+(s.openingItem.track.sourceFallback?' (versão correspondente no SoundCloud)':''):'\nProgramação automática quando não houver pedidos.')+'\n'+panelNotice(s);}
 function initialRequest(user,member,query){return query?.trim()?{userId:user.id,name:member?.displayName??user.globalName??user.username,query:query.trim()}:null;}
 function selectOption(item){
   return new StringSelectMenuOptionBuilder().setLabel(clip(item.track.title||'Música',100)).setDescription(clip(item.votes.length+' voto(s) • '+item.track.uploader,100)).setValue(item.id);
 }
 export function buildQueuePayload(s,member){
   const queue=rankQueue(s.queue);
-  const content='**♫ Fila da Substancy FM**\n'+(s.current?'Agora: **'+safe(s.current.track.title)+'**\n':'Programação de rádio ao vivo.\n')+'\n'+(queue.slice(0,15).map((x,i)=>(i+1)+'. **'+safe(x.track.title,65)+'** — '+x.votes.length+' voto(s)'+(x.recipientName?' 💌':'')).join('\n')||'Nenhum pedido na fila.')+(queue.length>15?'\n-# Mais '+(queue.length-15)+' pedido(s).':'')+'\n-# Selecione uma faixa para votar. Escolha novamente para retirar o voto. É necessário estar na call da rádio.';
+  const content='**♫ Fila da Nicotine FM**\n'+(s.current?'Agora: **'+safe(s.current.track.title)+'**\n':'Programação de rádio ao vivo.\n')+'\n'+(queue.slice(0,15).map((x,i)=>(i+1)+'. **'+safe(x.track.title,65)+'** — '+x.votes.length+' voto(s)'+(x.recipientName?' 💌':'')).join('\n')||'Nenhum pedido na fila.')+(queue.length>15?'\n-# Mais '+(queue.length-15)+' pedido(s).':'')+'\n-# Selecione uma faixa para votar. Escolha novamente para retirar o voto. É necessário estar na call da rádio.';
   const components=[];
   if(queue.length){
     components.push(new ActionRowBuilder().addComponents(new StringSelectMenuBuilder().setCustomId('fm:vote').setPlaceholder('Votar em uma música').addOptions(queue.map(selectOption))));
@@ -137,9 +137,9 @@ export async function handleFmInteraction(i){
 async function diagnostic(member){
   if(!admin(member))throw new Error('Apenas a administração pode consultar o diagnóstico.');
   const result=await checkFmRuntime();
-  return ' **Diagnóstico da Substancy FM**\nExtrator: '+(result.extractor?'✅ '+result.extractor:'❌ indisponível')+'\nFFmpeg: '+(result.ffmpeg?'✅ '+result.ffmpeg:'❌ indisponível')+'\n-# Verifica os executáveis do servidor, não a disponibilidade de cada música.';
+  return ' **Diagnóstico da Nicotine FM**\nExtrator: '+(result.extractor?'✅ '+result.extractor:'❌ indisponível')+'\nFFmpeg: '+(result.ffmpeg?'✅ '+result.ffmpeg:'❌ indisponível')+'\n-# Verifica os executáveis do servidor, não a disponibilidade de cada música.';
 }
-const data=new SlashCommandBuilder().setName('fm').setDescription('Substancy FM — rádio comunitária e dedicatórias')
+const data=new SlashCommandBuilder().setName('fm').setDescription('Nicotine FM — rádio comunitária e dedicatórias')
   .addSubcommand(sub=>sub.setName('iniciar').setDescription('Admin: configura e liga a rádio oficial')
     .addStringOption(o=>o.setName('musica').setDescription('Música inicial: nome + artista ou link da faixa').setMaxLength(250))
     .addChannelOption(o=>o.setName('voz').setDescription('Call da rádio (padrão: sua call atual)').addChannelTypes(ChannelType.GuildVoice))

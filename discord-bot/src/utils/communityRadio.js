@@ -78,7 +78,7 @@ export function buildFmPanel(session){
   const actualPlaying=session.player.state.status===AudioPlayerStatus.Playing;
   const status=session.stopped?'⚫ Encerrada':session.paused?'⏸ Pausada':actualPlaying?'🔴 Ao vivo':session.lastError?'🟠 Reconectando fonte':'🟡 Preparando áudio';
   const listeners=session.voiceChannel.members?.filter(m=>!m.user.bot).size??0;
-  const c=new ContainerBuilder().addTextDisplayComponents(text('## ♫  Substancy FM\n-# '+status+' • '+listeners+' ouvinte(s) • <#'+session.config.voiceChannelId+'>'));
+  const c=new ContainerBuilder().addTextDisplayComponents(text('## ♫  Nicotine FM\n-# '+status+' • '+listeners+' ouvinte(s) • <#'+session.config.voiceChannelId+'>'));
   const cover=safeArtworkUrl(track?.artwork||track?.thumbnail);
   if(cover)c.addMediaGalleryComponents(new MediaGalleryBuilder().addItems(
     new MediaGalleryItemBuilder().setURL(cover).setDescription(md(track.album?'Capa: '+track.album:'Imagem da faixa',200)),
@@ -89,7 +89,7 @@ export function buildFmPanel(session){
   const filled=Math.round(ratio*14);
   const details=item
     ? '-# '+(session.phase==='announcement'?'LOCUÇÃO • PRÓXIMA MÚSICA':'PEDIDO DA COMUNIDADE')+'\n**'+md(track.title,180)+'**\n'+md(track.uploader||'Artista não informado',120)+(track.album?'\n-# Álbum: '+md(track.album,120):'')+'\n-# Fonte: '+(track.platform==='youtube'?'YouTube':'SoundCloud')+(track.sourceFallback?' · versão correspondente ao link solicitado':'')+'\n'+(total?'\n'+(session.phase==='track'?'▰'.repeat(filled)+'▱'.repeat(14-filled)+'  '+time(Math.min(elapsed,total))+' / '+track.duration:'Duração: '+track.duration):'')
-    : '-# PROGRAMAÇÃO AO VIVO\n**'+md(station?.name||'Substancy FM')+'**\n'+md(station?.genre||'Programação contínua')+'\n-# Transmissão de estação • faixas individuais não identificadas';
+    : '-# PROGRAMAÇÃO AO VIVO\n**'+md(station?.name||'Nicotine FM')+'**\n'+md(station?.genre||'Programação contínua')+'\n-# Transmissão de estação • faixas individuais não identificadas';
   c.addTextDisplayComponents(text(details));
   if(item){
     const d=safeDedication(item);
@@ -147,7 +147,7 @@ export class CommunityRadioSession {
         await this.db.communityRadio.update({where:{guildId:this.guild.id},data:{textChannelId:channel.id,panelMessageId:message.id}});
       }catch(error){await message.delete().catch(()=>{});throw error;}
       this.panel=message;this.textChannel=channel;this.config.textChannelId=channel.id;this.config.panelMessageId=message.id;
-      if(previous&&previous.id!==message.id)await previous.edit({components:[new ContainerBuilder().addTextDisplayComponents(text('Painel da Substancy FM movido para <#'+channel.id+'>.'))],flags:MessageFlags.IsComponentsV2,allowedMentions:{parse:[]}}).catch(()=>{});
+      if(previous&&previous.id!==message.id)await previous.edit({components:[new ContainerBuilder().addTextDisplayComponents(text('Painel da Nicotine FM movido para <#'+channel.id+'>.'))],flags:MessageFlags.IsComponentsV2,allowedMentions:{parse:[]}}).catch(()=>{});
       return message;
     });
   }
@@ -291,7 +291,7 @@ export class CommunityRadioSession {
   }
 }
 export async function startFm(guild,settings,db=prisma,deps={}){
-  if(!reserveFmVoice(guild.id))throw new Error('A Substancy FM já está ativa ou iniciando.');
+  if(!reserveFmVoice(guild.id))throw new Error('A Nicotine FM já está ativa ou iniciando.');
   let connection, session;
   try{
     if(radioSessions.has(guild.id)||musicSessions.has(guild.id)||getVoiceConnection(guild.id))throw new Error('Encerre a sessão de áudio atual antes de iniciar a FM.');

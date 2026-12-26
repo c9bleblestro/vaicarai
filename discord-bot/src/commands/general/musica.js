@@ -73,7 +73,7 @@ export default {
   name: 'musica',
 
   async execute(interaction) {
-    if (isFmVoiceReserved(interaction.guildId)) return interaction.reply({ content: 'A Substancy FM está ativa. Use /fm pedir para adicionar uma música à fila.', flags: 64 });
+    if (isFmVoiceReserved(interaction.guildId)) return interaction.reply({ content: 'A Nicotine FM está ativa. Use /fm pedir para adicionar uma música à fila.', flags: 64 });
     const consulta = interaction.options.getString('consulta');
 
     let voiceChannel = interaction.options.getChannel('canal');
