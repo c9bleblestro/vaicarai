@@ -1,3 +1,4 @@
+import { handleTemplate } from '../commands/admin/templates.js';
 import { handleAlbum } from '../album/ui.js';
 import { handlePromotionInteraction } from '../utils/promotionPanel.js';
 import {handleToolsInteraction} from '../commands/general/tools.js';
@@ -648,6 +649,7 @@ export default {
         }
       }
 
+      if (interaction.customId?.startsWith('tpl444:')) return await handleTemplate(interaction);
       if (interaction.customId?.startsWith('av:')) return await handleAlbum(interaction);
       if (interaction.customId?.startsWith('promo:')) return await handlePromotionInteraction(interaction);
       if (interaction.customId?.startsWith('vshop:')) return await handleVipStore(interaction);
