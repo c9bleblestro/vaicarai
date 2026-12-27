@@ -640,6 +640,12 @@ export default {
         }
       }
 
+      if (interaction.customId?.startsWith('club:') ||
+          ['shop_converter','shop_conv_call','shop_gift'].includes(interaction.customId)) {
+        const {handleClub}=await import('../social/panel.js');
+        return await handleClub(interaction);
+      }
+
       if (interaction.customId?.startsWith('pcfg_') || interaction.customId === 'chansel_pc') {
         if (!interaction.guildId || !interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild)) {
           return interaction.reply({ content: 'Você precisa da permissão Gerenciar Servidor.', flags: MessageFlags.Ephemeral });

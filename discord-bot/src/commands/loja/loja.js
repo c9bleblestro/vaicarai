@@ -19,9 +19,9 @@ import { buildLojaAdminPayload } from '../../utils/shopHandlers.js';
 import { buildBannerUrl } from '../../utils/shopData.js';
 
 const COIN          = () => getEmoji('futecoins');
-const DEFAULT_CONV  = () => `> \`1000 mensagens\` → **500 ${COIN()}**\n> \`1 hora em call\` → **500 ${COIN()}**`;
+const DEFAULT_CONV  = () => `> \`1000 mensagens\` → **500 ${COIN()}**\n> \`1 hora em call\` → **400 ${COIN()}**`;
 const DEFAULT_TEXT  = () =>
-  `Deseja adquirir **cargos**, **banners** e **enfeites de perfil** exclusivos?\n` +
+  `Escolha um presente, reserve uma sala ou descubra novas cores e enfeites.\n` +
   `Aqui você pode comprar tudo com as suas **${COIN()}**!`;
 const DIVIDER = '┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄';
 
@@ -35,7 +35,7 @@ function parseEmoji(str) {
 // ─── Painel público em Components V2 (sem barra lateral por padrão) ──────────
 export function buildShopMain(guild, cfg = {}) {
   const title    = cfg.lojaTitle  ?? `🛒 Loja do ${guild.name}`;
-  const conv     = cfg.lojaConversao ?? DEFAULT_CONV();
+  const conv = cfg.lojaConversao?.trim() ? cfg.lojaConversao+'\n-# Tarifa atual de voz · 400 moedas/h, em blocos de 15 min.' : DEFAULT_CONV();
   const bodyText = cfg.lojaText   ?? DEFAULT_TEXT();
   const useDivider = cfg.lojaUseDivider ?? false;
   // A loja não herda o banner do servidor. Exibe somente imagens configuradas
@@ -92,11 +92,16 @@ export function buildShopMain(guild, cfg = {}) {
   const row = new ActionRowBuilder().addComponents(
     new ButtonBuilder().setCustomId('shop_comprar').setLabel('Comprar').setEmoji(eComprar).setStyle(ButtonStyle.Primary),
     new ButtonBuilder().setCustomId('shop_atelier').setLabel('Ateliê de perfil').setEmoji('🦋').setStyle(ButtonStyle.Secondary),
-    new ButtonBuilder().setCustomId('shop_converter').setLabel('Converter').setEmoji(eConverter).setStyle(ButtonStyle.Secondary),
-    new ButtonBuilder().setCustomId('shop_gift').setLabel('Presentear').setEmoji(eGift).setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder().setCustomId('shop_converter').setLabel('Minha call').setEmoji(eConverter).setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder().setCustomId('shop_gift').setLabel('Presentes').setEmoji(eGift).setStyle(ButtonStyle.Secondary),
   );
 
-  return { components: [container, row], flags: MessageFlags.IsComponentsV2 };
+  const services = new ActionRowBuilder().addComponents(
+    new ButtonBuilder().setCustomId('club:benefits').setLabel('Benefícios temporários').setEmoji('🎟️').setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder().setCustomId('club:inbox').setLabel('Meus presentes').setEmoji('💌').setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder().setCustomId('club:messages').setLabel('Converter mensagens').setEmoji('💬').setStyle(ButtonStyle.Secondary),
+  );
+  return { components: [container, row, services], flags: MessageFlags.IsComponentsV2 };
 }
 
 async function getCfg(guildId) {

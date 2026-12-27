@@ -1,4 +1,6 @@
 import 'dotenv/config';
+import {ensureSocial} from './social/schema.js';
+import {checkpointAll} from './social/runtime.js';
 
 // ─── Bloqueia execução fora do Railway ───────────────────────────────────────
 // Impede o bot de subir no Replit quando não houver nenhuma marca do Railway,
@@ -63,6 +65,9 @@ async function desligar(sinal) {
   // Nota: NÃO limpa slash commands — eles persistem no Discord e são
   // re-registrados no próximo boot. Limpar aqui fazia os comandos sumirem
   // sempre que o bot reiniciava sem sucesso.
+  try {
+    await Promise.race([checkpointAll(client),new Promise(resolve=>setTimeout(resolve,4000))]);
+  } catch(e){console.warn('[social exit]',e.code??e.name);}
   try { client.destroy(); } catch {}
   try { bannerServer?.close(); } catch {}
   console.log(`⏹️  Bot offline (${sinal}).`);
@@ -88,6 +93,7 @@ process.on('uncaughtException',  err    => console.error('[UNCAUGHT EXCEPTION]',
     await ensureStaffAutomationSchema();
     await ensureMarriageSchema();
     await ensureCallRankSchema();
+    await ensureSocial(prisma);
     await ensureChatLevelSchema();
     await ensureInteractionStreakSchema();
     await ensureTicketInviteTemplateSchema();
@@ -121,7 +127,10 @@ process.on('uncaughtException',  err    => console.error('[UNCAUGHT EXCEPTION]',
     await client.login(process.env.DISCORD_TOKEN);
   } catch (error) {
     console.error('[BOOT FATAL] O bot não conseguiu iniciar:', error);
-    try { client.destroy(); } catch {}
+    try {
+    await Promise.race([checkpointAll(client),new Promise(resolve=>setTimeout(resolve,4000))]);
+  } catch(e){console.warn('[social exit]',e.code??e.name);}
+  try { client.destroy(); } catch {}
     process.exit(1);
   }
 })();

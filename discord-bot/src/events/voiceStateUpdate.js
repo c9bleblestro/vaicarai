@@ -13,7 +13,9 @@ export default {
     const member = newState.member ?? oldState.member;
     if (member?.user?.bot) return;
 
-    await handleMarriageVoiceStateUpdate(oldState, newState);
-    await handleCallRankVoiceStateUpdate(oldState, newState);
+    await Promise.all([
+      handleCallRankVoiceStateUpdate(oldState,newState),
+      handleMarriageVoiceStateUpdate(oldState,newState),
+    ]);
   },
 };

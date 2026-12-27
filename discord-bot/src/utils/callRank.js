@@ -12,52 +12,15 @@ import prisma from '../database/client.js';
 
 const PAGE_SIZE = 10;
 const REFRESH_INTERVAL_MS = 60_000;
-const activeCallStarts = new Map();
+import {meter,startSocial} from '../social/runtime.js';
 let refreshTimer = null;
 let refreshRunning = false;
 
-const callKey = (guildId, userId) => `${guildId}:${userId}`;
-
-export async function handleCallRankVoiceStateUpdate(oldState, newState) {
-  const userId = newState.id ?? oldState.id;
-  const guildId = newState.guild?.id ?? oldState.guild?.id;
-  if (!userId || !guildId) return;
-
-  const member = newState.member ?? oldState.member;
-  if (member?.user?.bot) return;
-
-  const key = callKey(guildId, userId);
-  if (!oldState.channelId && newState.channelId) {
-    activeCallStarts.set(key, Date.now());
-    return;
-  }
-
-  if (!oldState.channelId || newState.channelId) return;
-
-  const startedAt = activeCallStarts.get(key);
-  activeCallStarts.delete(key);
-  if (!startedAt) return;
-
-  const elapsedMinutes = Math.floor((Date.now() - startedAt) / 60_000);
-  if (elapsedMinutes < 1) return;
-
-  await prisma.economy.upsert({
-    where: { userId_guildId: { userId, guildId } },
-    create: { userId, guildId, callMinutes: elapsedMinutes },
-    update: { callMinutes: { increment: elapsedMinutes } },
-  }).catch((error) => {
-    console.error('[CALL RANK] Falha ao salvar tempo de voz:', error.code ?? error.name);
-  });
-}
-
-export function initializeCallRankVoiceSessions(client) {
-  const now = Date.now();
-  for (const guild of client.guilds.cache.values()) {
-    for (const state of guild.voiceStates.cache.values()) {
-      if (!state.channelId || state.member?.user?.bot) continue;
-      activeCallStarts.set(callKey(guild.id, state.id), now);
-    }
-  }
+export async function handleCallRankVoiceStateUpdate(oldState,newState){
+  const guild=newState.guild??oldState.guild;
+  if(!guild||guild.available===false)return;
+  meter.observe(guild);
+  await meter.flush(guild.id).catch(e=>console.warn('[social checkpoint]',e.code??e.name));
 }
 
 export async function filterCallRankEntriesToCurrentMembers(guild, entries) {
@@ -80,20 +43,13 @@ export async function filterCallRankEntriesToCurrentMembers(guild, entries) {
 }
 
 async function getRankEntries(guild) {
-  const records = await prisma.economy.findMany({
-    where: { guildId: guild.id, callMinutes: { gt: 0 } },
-    select: { userId: true, callMinutes: true },
-  });
-  const totals = new Map(records.map(({ userId, callMinutes }) => [userId, callMinutes]));
-  const prefix = `${guild.id}:`;
-  const now = Date.now();
-
-  for (const [key, startedAt] of activeCallStarts) {
-    if (!key.startsWith(prefix)) continue;
-    const userId = key.slice(prefix.length);
-    const liveMinutes = Math.floor((now - startedAt) / 60_000);
-    if (liveMinutes > 0) totals.set(userId, (totals.get(userId) ?? 0) + liveMinutes);
-  }
+  await meter.checkpoint(guild);
+  const [records,days]=await Promise.all([
+    prisma.economy.findMany({where:{guildId:guild.id,callMinutes:{gt:0}},select:{userId:true,callMinutes:true}}),
+    prisma.socialVoiceDay.groupBy({by:['userId'],where:{guildId:guild.id},_sum:{ms:true}}),
+  ]);
+  const totals=new Map(records.map(({userId,callMinutes})=>[userId,callMinutes]));
+  for(const row of days)totals.set(row.userId,(totals.get(row.userId)??0)+Math.floor(row._sum.ms/60000));
 
   const entries = [...totals.entries()]
     .filter(([, minutes]) => minutes > 0)
@@ -125,7 +81,7 @@ export function buildCallRankPayload(guildId, config, entries, requestedPage = 0
 
   const title = config.callRankTitle?.trim() || '🏆 Ranking de tempo em call';
   const description = config.callRankDescription?.trim()
-    || 'Tempo total conectado aos canais de voz do servidor.';
+    || 'Tempo de call válido, incluindo minutos já resgatados desde a atualização.';
   const footerText = config.callRankFooter?.trim()
     || 'Atualiza automaticamente a cada minuto.';
   const container = new ContainerBuilder()
@@ -276,7 +232,7 @@ export async function handleCallRankCustomization(interaction) {
 }
 
 export function startCallRankScheduler(client) {
-  initializeCallRankVoiceSessions(client);
+  startSocial(client);
   if (refreshTimer) clearInterval(refreshTimer);
   refreshTimer = setInterval(async () => {
     if (refreshRunning) return;

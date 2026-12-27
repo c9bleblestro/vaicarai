@@ -1177,3 +1177,36 @@ model LivingAlbumV1 {
 
   @@id([guild, member])
 }
+
+// Voice time is independent of the spendable balance. Times use UTC epoch ms.
+model SocialVoiceDay {
+  guildId String
+  userId String
+  day String
+  ms Int
+  lastEnd BigInt
+  @@id([guildId,userId,day])
+}
+model SocialVoiceClaim {
+  guildId String
+  userId String
+  blocks Int @default(0)
+  paid Int @default(0)
+  @@id([guildId,userId])
+}
+model SocialOrder {
+  id String @id
+  guildId String
+  userId String
+  target String
+  sku String
+  note String
+  price Int
+  status String
+  asset String?
+  createdAt DateTime @default(now())
+  expires DateTime?
+  openedAt DateTime?
+  @@index([guildId,target,status,createdAt])
+  @@index([status,expires])
+}
