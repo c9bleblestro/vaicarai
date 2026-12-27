@@ -21,7 +21,7 @@ import { buildBannerUrl } from '../../utils/shopData.js';
 const COIN          = () => getEmoji('futecoins');
 const DEFAULT_CONV  = () => `> \`1000 mensagens\` → **500 ${COIN()}**\n> \`1 hora em call\` → **500 ${COIN()}**`;
 const DEFAULT_TEXT  = () =>
-  `Deseja adquirir **cargos** e **banners de perfil** exclusivos?\n` +
+  `Deseja adquirir **cargos**, **banners** e **enfeites de perfil** exclusivos?\n` +
   `Aqui você pode comprar tudo com as suas **${COIN()}**!`;
 const DIVIDER = '┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄';
 
@@ -91,6 +91,7 @@ export function buildShopMain(guild, cfg = {}) {
 
   const row = new ActionRowBuilder().addComponents(
     new ButtonBuilder().setCustomId('shop_comprar').setLabel('Comprar').setEmoji(eComprar).setStyle(ButtonStyle.Primary),
+    new ButtonBuilder().setCustomId('shop_atelier').setLabel('Ateliê de perfil').setEmoji('🦋').setStyle(ButtonStyle.Secondary),
     new ButtonBuilder().setCustomId('shop_converter').setLabel('Converter').setEmoji(eConverter).setStyle(ButtonStyle.Secondary),
     new ButtonBuilder().setCustomId('shop_gift').setLabel('Presentear').setEmoji(eGift).setStyle(ButtonStyle.Secondary),
   );

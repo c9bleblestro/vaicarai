@@ -1,3 +1,4 @@
+import {outfit} from '../../utils/atelierCatalog.js';
 import {
   SlashCommandBuilder,
   ActionRowBuilder,
@@ -52,6 +53,7 @@ export async function buildWalletCard(userId, guildId, guild, target) {
   const theme=PROFILE_THEMES[normalizeAppearance({theme:profile?.profileTheme}).theme];
   const summary=walletSummary(eco?.balance,eco?.bank);
   const buf = await drawWalletView({
+    atelier:outfit(profile),
     accent:theme.accent,
     username,
     avatarUrl,

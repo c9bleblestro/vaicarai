@@ -1,3 +1,4 @@
+import {ITEMS as ATELIER_ITEMS} from './atelierCatalog.js';
 import {
   ActionRowBuilder,
   ButtonBuilder,
@@ -888,6 +889,13 @@ async function handleLojaConfigModal(interaction) {
 
 export async function handleShopInteraction(interaction, client) {
   const id = interaction.customId;
+  const fromMenu = interaction.isStringSelectMenu() &&
+    ((id==='shop_type_sel' && interaction.values[0]==='atelier') ||
+     (id==='profile_menu' && interaction.values[0]==='shop_atelier'));
+  if(fromMenu || id==='shop_atelier' || id.startsWith('shop_atelier:')){
+    const {handleAtelier}=await import('./atelierUI.js');
+    return handleAtelier(interaction);
+  }
 
   if (interaction.isStringSelectMenu() && id === 'profile_menu') {
     const selectedId = interaction.values[0];
@@ -1555,6 +1563,7 @@ function buildShopTypeSelect(roles, allBanners, pets) {
     .setCustomId('shop_type_sel')
     .setPlaceholder('Escolha a categoria')
     .addOptions(
+      new StringSelectMenuOptionBuilder().setLabel('Ateliê de perfil').setValue('atelier').setDescription('Cenários, molduras e broches com prévia').setEmoji('🦋'),
       new StringSelectMenuOptionBuilder().setLabel('Icons de cargo').setValue('roles').setDescription(`${roles.length} cargos disponíveis`).setEmoji(SHOP_CATEGORY_EMOJI()),
       new StringSelectMenuOptionBuilder().setLabel('Banners').setValue('banners').setDescription(`${allBanners.length} banners disponíveis`).setEmoji(SHOP_CATEGORY_EMOJI()),
       new StringSelectMenuOptionBuilder().setLabel('Pets').setValue('pets').setDescription(`${pets.length} pets disponíveis`).setEmoji(SHOP_CATEGORY_EMOJI()),
@@ -1567,6 +1576,7 @@ function _buildComprarPayload(roles, allBanners, pets) {
   const summary = [
     'Selecione uma categoria abaixo.',
     '',
+    `🦋 **Ateliê de perfil** — ${ATELIER_ITEMS.length} enfeites`,
     `${SHOP_CATEGORY_EMOJI()} **Icons de cargo** — ${roles.length} disponível(is)`,
     `${SHOP_CATEGORY_EMOJI()} **Banners** — ${allBanners.length} banner(s)`,
     `${SHOP_CATEGORY_EMOJI()} **Pets** — ${pets.length} pet(s)`,

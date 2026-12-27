@@ -650,7 +650,10 @@ export async function ensureProfileStudioSchema() {
     ADD COLUMN IF NOT EXISTS "profileTheme" TEXT NOT NULL DEFAULT 'graphite',
     ADD COLUMN IF NOT EXISTS "profileEffect" TEXT NOT NULL DEFAULT 'off',
     ADD COLUMN IF NOT EXISTS "profileDecor" TEXT NOT NULL DEFAULT 'none',
-    ADD COLUMN IF NOT EXISTS "profileSignature" TEXT`;
+    ADD COLUMN IF NOT EXISTS "profileSignature" TEXT,
+    ADD COLUMN IF NOT EXISTS "atelierScene" TEXT,
+    ADD COLUMN IF NOT EXISTS "atelierFrame" TEXT,
+    ADD COLUMN IF NOT EXISTS "atelierPin" TEXT`;
   // Change only future defaults; never overwrite a member’s selected theme or decor.
   await prisma.$executeRaw`ALTER TABLE "UserProfile" ALTER COLUMN "profileTheme" SET DEFAULT 'graphite', ALTER COLUMN "profileDecor" SET DEFAULT 'none'`;
 }

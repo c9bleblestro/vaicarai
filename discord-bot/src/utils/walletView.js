@@ -1,3 +1,4 @@
+import {collection,loadArt,panorama,drawFrame,blend} from './atelierArt.js';
 import {createCanvas,loadImage,GlobalFonts} from '@napi-rs/canvas';
 import {fileURLToPath} from 'node:url';
 import {drawAvatarRing,WALLET_BACKGROUNDS} from './shopData.js';
@@ -30,13 +31,15 @@ async function image(url){
 }
 export async function drawWalletView(data){
   const {username,avatarUrl,walletBg,walletRing,walletRingBorder,cardPanelColor,cardBg1,cardBg2,dashboard}=data;
-  const [avatar,wall]=await Promise.all([image(avatarUrl),image(walletBg)]);
+  const style={scene:data.atelier?.scene,frame:data.atelier?.frame},design=collection(style);
+  const [avatar,wall,art]=await Promise.all([image(avatarUrl),style.scene?null:image(walletBg),loadArt(style)]);
   const canvas=createCanvas(900,760),c=canvas.getContext('2d');
-  const bg=hex(cardBg1,'#0c1015'),bg2=hex(cardBg2,cardBg1?bg:'#151e24');
-  const panel=hex(cardPanelColor,'#1b252b'),p=palette(panel,data.accent??mint);
+  const bg=hex(cardBg1,design.bg),bg2=hex(cardBg2,cardBg1?bg:mix(design.bg,design.panel,.5));
+  const accent=!data.accent||data.accent===mint?design.accent:data.accent;
+  const panel=hex(cardPanelColor,design.panel),p=palette(panel,accent);
   const summary=walletSummary(data.balance,data.bank);
   const header=wall?'#101821':mix(bg,bg2,.06);
-  const tint=palette(header,data.accent??mint);
+  const tint=palette(header,accent);
   const grad=c.createLinearGradient(0,0,0,760);grad.addColorStop(0,bg);grad.addColorStop(1,bg2);
   c.fillStyle=grad;c.fillRect(0,0,900,760);
   if(wall){coverImage(c,wall,0,0,900,760);c.fillStyle='#080c1388';c.fillRect(0,0,900,760);box(c,20,12,860,94,32,header+'dd');}
@@ -57,16 +60,21 @@ export async function drawWalletView(data){
   if(avatar)coverImage(c,avatar,40,25,68,68);
   else {dot(74,59,34,panel);text(Array.from(username||'?')[0].toUpperCase(),62,71,34,p.accent,35,true);}
   c.restore();
-  if(walletRing){c.save();try{await drawAvatarRing(c,74,59,37,walletRing);}catch{}finally{c.restore();}}
-  text('Carteira',135,51,22,tint.soft,450);
-  text(username,134,84,32,tint.ink,490,true);
-  text('nicotine',846,74,36,tint.accent,190,true,true);
-  const hero=mix(panel,'#080e15',.72),accent=data.accent??mint;
+  if(art.frames)drawFrame(c,art.frames,style.frame.index,74,59,style.frame.index===3?29:34);
+  else if(walletRing){c.save();try{await drawAvatarRing(c,74,59,37,walletRing);}catch{}finally{c.restore();}}
+  text('Carteira de',142,49,21,tint.soft,450);
+  text(username,141,84,32,tint.ink,490,true);
+  text('nicotine',860,71,39,tint.ink,190,true,true);
+  c.save();c.translate(691,57);c.rotate(-.35);
+  for(const [x,h] of [[-13,16],[-4,33],[5,24],[14,12]])box(c,x,-h/2,6,h,3,tint.accent);
+  c.restore();
+  const hero=mix(panel,'#080e15',.72);
   c.save();box(c,30,118,840,206,28);c.clip();
-  if(wall){
-    coverImage(c,wall,30,118,840,206);
+  if(wall||art.scenes){
+    if(wall)coverImage(c,wall,30,118,840,206);
+    else panorama(c,art.scenes,style.scene?.index??0,30,118,840,206);
     const shade=c.createLinearGradient(30,0,870,0);
-    shade.addColorStop(0,'#070c13fa');shade.addColorStop(.51,'#070c13ce');shade.addColorStop(1,'#070c131a');
+    shade.addColorStop(0,'#070c13fa');shade.addColorStop(.35,'#070c13ce');shade.addColorStop(.75,'#070c1300');
     c.fillStyle=shade;c.fillRect(30,118,840,206);
   }else ribbon(c,30,118,840,206,accent,hero,true);
   c.restore();
@@ -74,12 +82,23 @@ export async function drawWalletView(data){
   text('Patrimônio total',62,166,24,'#e4edf5',430);
   const totalSize=summary.total.length>13?48:66;
   text(summary.total,59,240,totalSize,'#ffffff',480,true);
-  text('coins',62,283,24,mix(accent,'#ffffff',.32),238,true);
-  box(c,30,337,840,113,23,panel,p.border);
+  dot(76,276,14,'#ffcc76');dot(76,276,11,'#9b5a25');dot(76,276,9,'#ffcf80');
+  box(c,74,270,4,12,2,'#996120');
+  text('coins',100,284,24,'#ffdc96',238,true);
+  box(c,30,337,840,113,23,blend(c,30,0,870,[panel,mix(panel,p.accent,.11)]),p.border);
   box(c,450,357,1,72,0,p.border);
   for(const [i,title,value] of [[0,'Carteira',summary.cash],[1,'Banco',summary.saved]]){
     const x=60+419*i;
-    dot(x+6,370,6,i?p.accent:p.soft);text(title,x+24,377,22,p.soft,203);
+    c.save();c.translate(x,356);c.strokeStyle=p.accent;c.lineWidth=2.4;c.lineJoin='round';
+    if(i){
+      c.beginPath();c.moveTo(0,9);c.lineTo(14,1);c.lineTo(28,9);c.closePath();c.stroke();
+      for(const dx of [4,14,24])box(c,dx-1.5,12,3,10,1,p.accent);
+      box(c,0,25,28,2,1,p.accent);
+    }else{
+      box(c,0,4,28,21,5,null,p.accent);c.lineWidth=2;c.stroke();
+      box(c,17,11,12,8,2,null,p.accent);dot(21,15,1.6,p.accent);
+    }
+    c.restore();text(title,x+42,378,22,p.soft,203);
     if(i&&summary.share!==null)text(summary.share+'% do total',840,377,19,p.accent,155,true,true);
     text(value,x,426,36,p.ink,360,true);
   }
@@ -88,7 +107,8 @@ export async function drawWalletView(data){
   for(const [i,item] of (dashboard.status??[]).slice(0,4).entries()){
     const x=60+i*204;
     if(i)box(c,x-19,520,1,53,0,p.border);
-    text(item.key==='daily'?'Diária':item.label,x,536,20,p.soft,180);
+    dot(x+6,530,5,item.ready?p.accent:p.soft);
+    text(item.key==='daily'?'Diária':item.label,x+21,536,20,p.soft,157);
     text(timeLeft(item.remaining),x,570,24,item.ready?p.accent:p.ink,180,true);
   }
   const streak=dashboard.streak??0,work=workProgressValue(dashboard.workXp);
@@ -104,6 +124,6 @@ export async function drawWalletView(data){
   text('Carreira',484,643,21,p.soft,150);
   text(fmt(dashboard.workXp)+' XP',842,643,20,p.accent,196,true,true);
   text('Nível '+work.level+' / 10',484,687,32,p.ink,353,true);
-  bar(c,484,706,356,8,work.progress,p);
+  bar(c,484,706,356,8,work.progress,{...p,accent:blend(c,484,0,840,[p.accent,palette(panel,design.second).accent])});
   return canvas.toBuffer('image/png');
 }

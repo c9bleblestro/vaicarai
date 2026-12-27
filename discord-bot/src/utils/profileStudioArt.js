@@ -1,3 +1,4 @@
+import {collection,loadArt,panorama,drawFrame,drawPin,blend} from './atelierArt.js';
 import {box,bar,mint,palette,ribbon,mix} from './memberArt.js';
 import {createCanvas,loadImage} from '@napi-rs/canvas';
 import {drawVipProfile} from './vipStoreArt.js';
@@ -107,11 +108,12 @@ function botanical(ctx,x,y,scale,t,flip=1){
 function twinkle(ctx,x,y,r,c,alpha=1){
   ctx.save();ctx.globalAlpha=alpha;ctx.fillStyle=c;star(ctx,x,y,r);ctx.restore();
 }
-function statPos(i){return [L.statX[i%2],L.statsY+Math.floor(i/2)*L.rowH];}
 export async function drawStudioProfile(p,h){
-  const a=normalizeAppearance(p.appearance),t=PROFILE_THEMES[a.theme];
+  const a=normalizeAppearance(p.appearance),style=p.atelier??{};
+  const design=collection(style),art=await loadArt(style);
+  const t=a.theme==='graphite'?{...PROFILE_THEMES.graphite,accent:design.accent,light:design.second,panel:design.panel,bg:[design.bg,mix(design.bg,design.panel,.38)]}:PROFILE_THEMES[a.theme];
   const bg1=color(p.cardBg1,t.bg[0]),bg2=color(p.cardBg2,p.cardBg1?bg1:t.bg[1]),panel=color(p.cardPanelColor,t.panel);
-  const ui=palette(panel,t.accent);
+  const ui=palette(panel,t.accent),header=palette(mix(bg1,bg2,.54),t.accent);
   const panelInk=ui.ink,secondaryInk=ui.soft;
   const canvas=createCanvas(W,H),ctx=canvas.getContext('2d');
   const textMask=a.effect==='reflection'?createCanvas(W,H):null;
@@ -128,43 +130,48 @@ export async function drawStudioProfile(p,h){
   const background=p._returnLayers?createCanvas(W,H):null;
   if(background)background.getContext('2d').drawImage(canvas,0,0);
   ctx.save();h.roundRect(ctx,bx,by,bw,bh,br);ctx.clip();
-  if(bannerImage)cover(ctx,bannerImage,bx,by,bw,bh);
+  if(style.scene&&art.scenes)panorama(ctx,art.scenes,style.scene.index,bx,by,bw,bh);
+  else if(bannerImage)cover(ctx,bannerImage,bx,by,bw,bh);
   else{
     const gradient=banner?.gradient;
     if(gradient?.length>=2){
       const fill=ctx.createLinearGradient(bx,by,bx+bw,by+bh);
       fill.addColorStop(0,gradient[0]);fill.addColorStop(1,gradient[1]);
       ctx.fillStyle=fill;ctx.fillRect(bx,by,bw,bh);
-    }else ribbon(ctx,bx,by,bw,bh,t.accent,bg1);
+    }else if(!panorama(ctx,art.scenes,style.scene?.index??0,bx,by,bw,bh))ribbon(ctx,bx,by,bw,bh,t.accent,bg1);
     if(a.decor==='floral'){botanical(ctx,38,148,.9,t);botanical(ctx,760,62,.9,t,-1);}
     if(a.decor==='cat'){cat(ctx,365,104,36,t.accent,t.light);cat(ctx,440,104,34,t.accent,t.light);ctx.fillStyle=t.accent;heart(ctx,402,61,10);}
     if(a.decor==='bow'){bow(ctx,100,90,31,t.accent,t.light);bow(ctx,700,90,31,t.accent,t.light);}
   }
   ctx.restore();if(background)ctx.clearRect(0,0,W,H);
   h.roundRect(ctx,bx,by,bw,bh,br);ctx.strokeStyle=t.accent+'50';ctx.lineWidth=1;ctx.stroke();
-  // Identity is a separate opaque surface, not text on unpredictable banner art.
-  box(ctx,24,201,752,72,17,panel,ui.border);
-  const [cx,cy,r]=L.avatar;
-  disk(ctx,cx,cy,r+9,panel);
+  const fog=ctx.createLinearGradient(0,167,0,219);
+  fog.addColorStop(0,bg1+'00');fog.addColorStop(1,mix(bg1,bg2,.51));
+  box(ctx,24,160,752,59,17,fog);
+  box(ctx,24,206,752,69,14,mix(bg1,bg2,.51));
+  const [cx,cy,radius]=L.avatar;
+  const r=art.frames&&style.frame.index===3?56:radius;
+  disk(ctx,cx,cy,r+7,bg1);
   const ring=ctx.createLinearGradient(cx-r,cy-r,cx+r,cy+r);ring.addColorStop(0,t.light);ring.addColorStop(.48,color(p.ringBorderColor,t.accent));ring.addColorStop(1,t.light);
   disk(ctx,cx,cy,r+5,ring);disk(ctx,cx,cy,r+2,bg1);
-  if(p.activeRing)await h.drawAvatarRing(ctx,cx,cy,r+3,p.activeRing);
+  if(p.activeRing&&!art.frames)await h.drawAvatarRing(ctx,cx,cy,r+3,p.activeRing);
   ctx.save();ctx.beginPath();ctx.arc(cx,cy,r,0,tau);ctx.clip();
   try{cover(ctx,await h.loadUrl(p.avatarUrl),cx-r,cy-r,2*r,2*r);}catch{ctx.fillStyle=panel;ctx.fillRect(cx-r,cy-r,2*r,2*r);ctx.fillStyle=t.accent;ctx.beginPath();ctx.arc(cx,cy-23,24,0,tau);ctx.fill();ctx.beginPath();ctx.ellipse(cx,cy+39,47,29,0,Math.PI,2*Math.PI);ctx.closePath();ctx.fill();}
   ctx.restore();
+  if(art.frames)drawFrame(ctx,art.frames,style.frame.index,cx,cy,r);
   // Accessories get their own dedicated spaces. No decoration is repeated
   // over the corners, names, stats, or achievements.
   const hasDecor=!!p.vipVisual?.decor,hasPet=!!(p.vipVisual?.pet||p.activePet);
   const identityRight=hasDecor?532:hasPet?650:758;
   ctx.textAlign='left';ctx.textBaseline='alphabetic';
-  write(p.username,205,p.bio?.trim()?234:247,identityRight-205,33,panelInk);
-  ctx.save();h.roundRect(ctx,201,241,identityRight-201,25,8);ctx.clip();
-  ctx.font='18px BotFont';ctx.fillStyle=secondaryInk;
-  await h.drawBioWithEmojis(ctx,p.bio||'',205,258,identityRight-207,25,18,true);ctx.restore();
+  write(p.username,224,p.bio?.trim()?240:252,identityRight-224,36,header.ink);
+  ctx.save();h.roundRect(ctx,220,243,identityRight-220,29,8);ctx.clip();
+  ctx.font='19px BotFont';ctx.fillStyle=header.soft;
+  await h.drawBioWithEmojis(ctx,p.bio||'',224,265,identityRight-228,26,19,true);ctx.restore();
   if(hasDecor){line(ctx,540,219,540,264,t.accent+'40');}
   if(hasPet){line(ctx,652,219,652,264,t.accent+'40');}
   if(p.activePet&&!p.vipVisual?.pet){const pet=await h.loadEmojiImg(p.activePet).catch(()=>null);if(pet)ctx.drawImage(pet,688,213,44,44);}
-  if(!hasDecor){
+  if(!hasDecor&&!art.frames){
     if(a.decor==='floral'){botanical(ctx,41,207,.36,t);botanical(ctx,184,131,.33,t,-1);}
     else if(a.decor==='bow')bow(ctx,116,119,13,t.accent,t.light);
     else if(a.decor==='cat')cat(ctx,180,201,15,t.accent,t.light);
@@ -173,55 +180,59 @@ export async function drawStudioProfile(p,h){
   const level=p.chatLevel?{level:p.chatLevel.level,current:p.chatLevel.current,needed:p.chatLevel.required}:h.computeLevel(p.xp);
   const progress=Math.min(1,Math.max(0,level.needed?level.current/level.needed:0));
   const label=(str,x,y,width)=>write(str,x,y,width,18,secondaryInk,false);
+  const colors=[ui.accent,ui.accent,'#f4a0bf','#ffd484','#ff91ad','#87d9ff'];
   const icon=(i,x,y)=>{
-    disk(ctx,x,y,23,mix(panel,ui.accent,.105));
-    drawGraphiteIcon(ctx,i,x,y,29,ui.accent);
+    const shade=palette(panel,colors[i]).accent;
+    disk(ctx,x,y,23,mix(panel,shade,.12));
+    drawGraphiteIcon(ctx,i,x,y,30,shade);
   };
-  // Keep the existing animation anchors shared by the PNG and GIF renderers.
-  box(ctx,24,284,752,66,18,panel,ui.border);
-  icon(0,61,317);
-  write('Nível '+level.level,98,326,211,27,panelInk);
-  icon(1,445,317);
-  label('Experiência',482,312,135);
-  ctx.save();ctx.textAlign='right';
-  write(level.current+' / '+level.needed+' XP',754,312,140,18,ui.accent);
-  ctx.restore();
-  bar(ctx,482,326,272,8,progress,ui);
+  // Wide level rail stays clear of GIFs and all avatar frames.
+  const edge=blend(ctx,24,0,776,[mix(panel,ui.accent,.17),panel,panel]);
+  box(ctx,24,296,752,65,19,edge,ui.border);
+  drawGraphiteIcon(ctx,0,61,328,31,ui.accent);
+  write('Nível '+level.level,89,337,137,25,panelInk);
+  const right=(str,x,y,w,size,fill)=>{
+    ctx.save();ctx.textAlign='right';write(str,x,y,w,size,fill);ctx.restore();
+  };
+  box(ctx,242,324,352,9,4.5,ui.border);
+  if(progress)box(ctx,242,324,352*progress,9,4.5,blend(ctx,242,0,594,[ui.accent,palette(panel,t.light).accent]));
+  right(level.current+' / '+level.needed+' XP',751,336,139,21,ui.accent);
   const values=[
-    ['Reputação',String(p.reps??0)],['Coins em mãos',Number(p.balance??0).toLocaleString('pt-BR')],
+    ['Reputação',Number(p.reps??0).toLocaleString('pt-BR')],['Coins em mãos',Number(p.balance??0).toLocaleString('pt-BR')],
     ['Casamento',p.marriedToName||'—'],['Melhor amizade',p.bestFriendName||'—']
   ];
-  box(ctx,24,360,752,142,18,panel,ui.border);
-  line(ctx,400,374,400,488,ui.border);line(ctx,44,431,756,431,ui.border);
+  box(ctx,24,373,752,132,19,panel,ui.border);
+  line(ctx,400,388,400,490,ui.border);line(ctx,44,439,756,439,ui.border);
   for(const [n,[title,value]] of values.entries()){
-    const i=n+2,[x,y]=statPos(i),days=n===2?p.marriedStreak:n===3?p.friendStreak:0;
-    icon(i,x+37,y+33);
-    label(title,x+74,y+25,202);
-    write(value,x+74,y+53,271,25,panelInk);
-    if(days>0){
-      ctx.save();ctx.textAlign='right';write(days+'d',x+345,y+25,72,17,ui.accent);ctx.restore();
-    }
+    const i=n+2,x=L.statX[n%2],y=373+Math.floor(n/2)*66,days=n===2?p.marriedStreak:n===3?p.friendStreak:0;
+    icon(i,x+38,y+33);
+    label(title,x+75,y+25,204);
+    write(value,x+75,y+53,264,25,panelInk);
+    if(days>0)right(days+'d',x+345,y+26,72,17,ui.accent);
   }
   const keys=h.computeEarnedBadgeKeys(p),hasVipBadge=!!p.vipVisual?.badge;
-  box(ctx,24,514,448,65,18,panel,ui.border);
-  drawGraphiteIcon(ctx,6,57,546,28,ui.accent);
-  label('Conquistas',79,542,108);
-  write(keys.length+(keys.length===1?' emblema':' emblemas'),79,565,116,16,secondaryInk,false);
+  box(ctx,24,517,448,64,18,panel,ui.border);
+  drawGraphiteIcon(ctx,6,57,548,29,ui.accent);
+  write('Conquistas',83,544,112,19,panelInk);
+  write(keys.length+(keys.length===1?' emblema':' emblemas'),83,566,116,16,secondaryInk,false);
   const imgs=await Promise.all(keys.map(k=>h.loadEmojiImg(p.guildBadgeEmojis?.[k]??h.BADGE_DEFS.find(b=>b.key===k)?.defaultEmoji).catch(()=>null)));
-  const end=hasVipBadge?403:456,step=Math.min(44,(end-199)/Math.max(1,keys.length));
-  if(!keys.length)label('Sem emblemas',213,553,end-225);
+  const end=hasVipBadge?403:456,step=Math.min(47,(end-204)/Math.max(1,keys.length));
+  const symbol={vip:0,rico:3,poupador:3,colecionador:6,comprador:2,mascote:5,estiloso:7,personalizado:1};
   for(let i=0;i<keys.length;i++){
-    const x=199+(i+.5)*step;
-    disk(ctx,x,547,17,h.BADGE_DEFS.find(b=>b.key===keys[i])?.color??ui.accent);
-    if(imgs[i])ctx.drawImage(imgs[i],x-13,534,26,26);
-    else {
-      const symbol={vip:0,rico:3,poupador:3,colecionador:6,comprador:2,mascote:5,estiloso:7,personalizado:1};
-      drawGraphiteIcon(ctx,symbol[keys[i]]??0,x,547,23,'#0a1220');
-    }
+    const x=214+(i+.5)*step,shade=['#91bfff','#d0a6ff','#69dbc7','#ffcb84','#ff97b4'][i];
+    ctx.save();ctx.translate(x,549);
+    const r=Math.min(21,step*.48);
+    ctx.beginPath();
+    for(let k=0;k<6;k++)ctx.lineTo(Math.sin(k*tau/6)*r,Math.cos(k*tau/6)*r);
+    ctx.closePath();ctx.fillStyle=mix(panel,shade,.18);ctx.fill();ctx.strokeStyle=shade;ctx.lineWidth=1.5;ctx.stroke();
+    if(imgs[i])ctx.drawImage(imgs[i],-12,-12,24,24);
+    else drawGraphiteIcon(ctx,symbol[keys[i]]??0,0,0,23,palette(panel,shade).accent);
+    ctx.restore();
   }
-  box(ctx,484,514,292,65,18,panel,ui.border);
-  label('Assinatura',502,540,248);
-  write(a.signature||'—',502,565,254,21,panelInk);
+  box(ctx,484,517,292,64,18,blend(ctx,484,0,776,[panel,mix(panel,ui.accent,.12)]),ui.border);
+  label('Assinatura',502,543,191);
+  write(a.signature||'—',502,567,art.pins?180:250,21,panelInk);
+  if(art.pins)drawPin(ctx,art.pins,style.pin.index,733,548,70);
   if(!p.vipVisual?.decor)decorations(ctx,a.decor,t);
   await drawVipProfile(ctx,p.vipVisual);
   if(background)return {background,foreground:canvas,bannerRect:[bx,by,bw,bh,br],textMask};
@@ -232,7 +243,7 @@ export function drawProfileEffect(ctx,appearance,phase,base){
   const a=normalizeAppearance(appearance),t=PROFILE_THEMES[a.theme];
   if(['off','banner'].includes(a.effect))return;
   if(['reflection','butterflies','crystal'].includes(a.effect)){drawNewProfileEffect(ctx,a,phase,base,t);return;}
-  const old=false,cx=L.avatar[0],cy=L.avatar[1],rr=L.avatar[2]+12;
+  const cx=L.avatar[0],cy=L.avatar[1],rr=L.avatar[2]+12;
   const dream=a.effect==='dream',spark=a.effect==='sparkle'||dream,aurora=a.effect==='aurora';
   ctx.save();
   // Moving highlights hug the ring, without covering the avatar or equipped frame.
@@ -241,9 +252,10 @@ export function drawProfileEffect(ctx,appearance,phase,base){
     const x=cx+Math.cos(ang)*rr,y=cy+Math.sin(ang)*rr;
     if(spark||aurora){twinkle(ctx,x,y,2.5+2*alpha,t.light,alpha);}
   }
-  if(!old){
-    for(let i=0;i<6;i++){
-      const [x,y]=statPos(i),icx=x+37,icy=y+33,angle=phase*tau+i*.89;
+  if(spark||aurora){
+    for(const i of [0,2,3,4,5]){
+      const x=L.statX[i%2],y=i===0?296:i<4?373:439;
+      const icx=x+37,icy=y+33,angle=phase*tau+i*.89;
       // Repaint only the icon disk with its actual source pixels, then add a small animated highlight.
       // All text and equipped assets remain untouched.
       if(base&&(spark||dream)){

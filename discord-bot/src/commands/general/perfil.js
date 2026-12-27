@@ -1,3 +1,4 @@
+import {outfit} from '../../utils/atelierCatalog.js';
 import { showcase } from '../../album/activity.js';
 import {
   SlashCommandBuilder,
@@ -42,7 +43,7 @@ async function fetchProfileData(userId, guildId) {
 }
 
 export async function renderProfileAttachment(cardParams) {
-  const banner = cardParams._resolvedBanner ?? await resolveBanner(
+  const banner = cardParams.atelier?.scene ? {} : cardParams._resolvedBanner ?? await resolveBanner(
     cardParams.activeBanner,
     cardParams.guildId,
     { includeImageData: true },
@@ -83,6 +84,7 @@ function profileEditMenu() {
       .setCustomId('profile_menu')
       .setPlaceholder('Personalizar perfil')
       .addOptions([
+        { label: 'Ateliê de perfil', description: 'Experimentar, comprar e equipar enfeites', value: 'shop_atelier', emoji: '🦋' },
         { label: 'Estúdio de perfil', description: 'Tema, animação, decoração e assinatura', value: 'profile_studio', emoji: '✨' },
         { label: 'Banner',      value: 'profile_banner_btn',     emoji: '🖼️' },
         { label: 'Argola',      value: 'profile_ring_btn',       emoji: '💠' },
@@ -107,7 +109,7 @@ export function profileRefreshRow(userId) {
   );
 }
 
-export async function buildProfilePayload({ userId, guildId, guild, target, includeCustomization = false, vipPreview = null }) {
+export async function buildProfilePayload({ userId, guildId, guild, target, includeCustomization = false, vipPreview = null, atelierPreview = null, previewOnly = false }) {
   const [member,data] = await Promise.all([
     guild.members.fetch(userId).catch(() => null),fetchProfileData(userId,guildId)
   ]);
@@ -123,10 +125,12 @@ export async function buildProfilePayload({ userId, guildId, guild, target, incl
   // VIP cosmetics are an independent overlay; old profile fields are never overwritten.
   const vipVisual = await getVipVisuals(guildId,userId,vipPreview).catch(error=>{if(vipPreview)throw error;console.warn('[VIP PROFILE]',error?.code??error?.name);return {};});
   const appearance=normalizeAppearance({theme:profile?.profileTheme,effect:vipVisual.effect?.motion??profile?.profileEffect,decor:profile?.profileDecor,signature:profile?.profileSignature});
+  const atelier=outfit(profile,atelierPreview);
   const cardParams = {
+    atelier,
     appearance,
     vipVisual,
-    ...(vipVisual.banner?{_resolvedBanner:{name:vipVisual.banner.name,imageBuffer:await vipBanner(vipVisual.banner),gradient:vipVisual.banner.palette?.slice(0,2)}}:{}),
+    ...(!atelier.scene&&vipVisual.banner?{_resolvedBanner:{name:vipVisual.banner.name,imageBuffer:await vipBanner(vipVisual.banner),gradient:vipVisual.banner.palette?.slice(0,2)}}:{}),
     marriedStreak: streaks.find(s=>s.partnerId===profile?.marriedTo)?.days??0,
     friendStreak: streaks.find(s=>s.partnerId===profile?.bestFriendId)?.days??0,
     username:        member?.displayName ?? target.username,
@@ -151,6 +155,11 @@ export async function buildProfilePayload({ userId, guildId, guild, target, incl
     guildId,
   };
 
+  if(previewOnly){
+    // The fitting room is static, so browsing does not encode a GIF on every click.
+    const banner=atelier.scene?{}:cardParams._resolvedBanner??await resolveBanner(cardParams.activeBanner,guildId,{includeImageData:true});
+    return generateProfileCard({...cardParams,_resolvedBanner:banner});
+  }
   const [{buf,filename,animationUnavailable},sound,album]=await Promise.all([
     renderProfileAttachment(cardParams),
     soundConfigured()&&guild?profileSound(guild,userId).catch(()=>null):null,

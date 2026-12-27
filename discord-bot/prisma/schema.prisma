@@ -605,6 +605,9 @@ model UserProfile {
   profileEffect    String    @default("off")
   profileDecor     String    @default("none")
   profileSignature String?
+  atelierScene     String?
+  atelierFrame     String?
+  atelierPin       String?
   walletBg         String?
   walletRing       String?
   walletRingBorder String?

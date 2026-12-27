@@ -87,8 +87,8 @@ function crystalWave(ctx,phase,theme){
  // Sweep left-to-right through each row, then the footer. Light never touches
  // the banner, avatar or biography; no pixel displacement or data changes.
  const panels=[];
- for(let i=0;i<6;i++)panels.push([L.statX[i%2],L.statsY+Math.floor(i/2)*L.rowH,L.statW,66]);
- panels.push([24,514,448,65],[484,514,292,65]);
+ for(let i=0;i<6;i++)panels.push([L.statX[i%2],[296,373,439][Math.floor(i/2)],L.statW,66]);
+ panels.push([24,517,448,62],[484,517,292,62]);
  const rgba=(hex,a)=>'rgba('+rgb(hex).join(',')+','+a+')';
  const clock=phase*9.8-.8;
  for(let i=0;i<panels.length;i++){
