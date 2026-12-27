@@ -5,7 +5,7 @@ import {
   StringSelectMenuBuilder,
   ButtonBuilder,
   ButtonStyle,
-  AttachmentBuilder,
+  AttachmentBuilder, MessageFlags,
 } from 'discord.js';
 import prisma from '../../database/client.js';
 import {profileSound} from '../../utils/soundDb.js';
@@ -81,16 +81,16 @@ function profileEditMenu() {
   return new ActionRowBuilder().addComponents(
     new StringSelectMenuBuilder()
       .setCustomId('profile_menu')
-      .setPlaceholder('✨ Personalizar perfil...')
+      .setPlaceholder('Personalizar perfil')
       .addOptions([
-        { label: 'Estúdio de perfil', value: 'profile_studio', emoji: '✨' },
+        { label: 'Estúdio de perfil', description: 'Tema, animação, decoração e assinatura', value: 'profile_studio', emoji: '✨' },
         { label: 'Banner',      value: 'profile_banner_btn',     emoji: '🖼️' },
         { label: 'Argola',      value: 'profile_ring_btn',       emoji: '💠' },
         { label: 'Molduras VIP', value: 'profile_ring_vip',      emoji: '👑' },
         { label: 'Fundo',       value: 'profile_bg_btn',         emoji: '🎨' },
         { label: 'Painel',      value: 'profile_panel_btn',      emoji: '🟦' },
         { label: 'Pet',         value: 'profile_pet_btn',        emoji: '🐾' },
-        { label: 'Conquistas',  value: 'profile_conquistas_btn', emoji: '🏅' },
+        { label: 'Conquistas', description: 'Veja emblemas e requisitos',  value: 'profile_conquistas_btn', emoji: '🏅' },
       ]),
   );
 }
@@ -102,12 +102,16 @@ export function profileRefreshRow(userId) {
       .setLabel('Atualizar')
       .setEmoji(REFRESH())
       .setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder().setCustomId('profile_studio:profileInfo:'+userId).setLabel('Detalhes').setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder().setCustomId('profile_studio:myWallet').setLabel('Minha carteira').setStyle(ButtonStyle.Primary),
   );
 }
 
 export async function buildProfilePayload({ userId, guildId, guild, target, includeCustomization = false, vipPreview = null }) {
-  const member = await guild.members.fetch(userId).catch(() => null);
-  const { eco, profile, purchases, guildBadgeEmojis, chatLevel } = await fetchProfileData(userId, guildId);
+  const [member,data] = await Promise.all([
+    guild.members.fetch(userId).catch(() => null),fetchProfileData(userId,guildId)
+  ]);
+  const { eco, profile, purchases, guildBadgeEmojis, chatLevel } = data;
 
   let activePetEmoji = null;
   if (profile?.activePet) {
@@ -147,17 +151,20 @@ export async function buildProfilePayload({ userId, guildId, guild, target, incl
     guildId,
   };
 
-  const { buf, filename, animationUnavailable } = await renderProfileAttachment(cardParams);
-  const sound=soundConfigured()&&guild?await profileSound(guild,userId).catch(()=>null):null;
-  const soundText=sound?'🎧 **Substancy Sound** · '+String(sound.artist).replace(/[*_~`@\\|<>]/g,'').slice(0,100)+' · '+sound.crowns+' coroas (ranking sincronizado)':null;
+  const [{buf,filename,animationUnavailable},sound,album]=await Promise.all([
+    renderProfileAttachment(cardParams),
+    soundConfigured()&&guild?profileSound(guild,userId).catch(()=>null):null,
+    showcase(guildId,userId).catch(()=>null)
+  ]);
+  const soundText=sound?'🎧 **Nicotine Sound** · '+String(sound.artist).replace(/[*_~`@\\|<>]/g,'').slice(0,100)+' · '+sound.crowns+' coroas (ranking sincronizado)':null;
   const components = [];
   if (includeCustomization) components.push(profileEditMenu());
   components.push(profileRefreshRow(userId));
 
   return {
-    files: [new AttachmentBuilder(buf, { name: filename })],
+    files: [new AttachmentBuilder(buf, { name: filename }).setDescription(('Perfil de '+cardParams.username+'. Nível '+chatLevel.level+', '+chatLevel.current+' de '+chatLevel.required+' XP. Reputação '+cardParams.reps+'. '+(cardParams.bio||'')).slice(0,1000))],
     components,
-    content: [soundText,await showcase(guildId,userId).catch(()=>null),animationUnavailable?'Não consegui renderizar a animação agora. Use Atualizar para tentar novamente.':null].filter(Boolean).join('\n')||null,
+    content: [soundText,album,animationUnavailable?'Não consegui renderizar a animação agora. Use Atualizar para tentar novamente.':null].filter(Boolean).join('\n')||null,
     allowedMentions: {parse:[],repliedUser:false},
   };
 }
@@ -165,11 +172,13 @@ export async function buildProfilePayload({ userId, guildId, guild, target, incl
 export default {
   data: new SlashCommandBuilder()
     .setName('perfil')
-    .setDescription('🪪 Ver seu card de perfil com banner equipado'),
+    .setDescription('Abra seu perfil ou veja o card de outro membro')
+    .addUserOption(o=>o.setName('membro').setDescription('Membro do servidor que você quer conhecer')),
   name: 'perfil',
   aliases: ['profile', 'card'],
 
   async execute(interaction) {
+    if(!interaction.guild)return interaction.reply({content:'Use o perfil no servidor.',flags:MessageFlags.Ephemeral});
     await interaction.deferReply();
 
     try {
@@ -177,13 +186,16 @@ export default {
       // primeiro para o Discord não ficar preso mostrando apenas "pensando...".
       await interaction.editReply({ content: '⏳ Gerando seu perfil…' });
 
-      const target = interaction.user;
+      const target=interaction.options?.getUser?.('membro')??interaction.user;
+      if(target.id!==interaction.user.id&&!await interaction.guild.members.fetch(target.id).catch(()=>null)){
+        return interaction.editReply({content:'Esse membro não está disponível no servidor.'});
+      }
       return interaction.editReply(await buildProfilePayload({
         userId: target.id,
         guildId: interaction.guildId,
         guild: interaction.guild,
         target,
-        includeCustomization: true,
+        includeCustomization: target.id===interaction.user.id,
       }));
     } catch (error) {
       console.error('[perfil] Falha ao responder slash:', error?.stack ?? error);

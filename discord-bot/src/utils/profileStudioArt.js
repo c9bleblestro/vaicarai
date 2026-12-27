@@ -1,3 +1,4 @@
+import {box,bar,mint,palette,ribbon,mix} from './memberArt.js';
 import {createCanvas,loadImage} from '@napi-rs/canvas';
 import {drawVipProfile} from './vipStoreArt.js';
 import {STUDIO_LAYOUT as L} from './profileLayout.js';
@@ -5,7 +6,7 @@ import {drawNewProfileEffect,drawGraphiteIcon} from './profileMotionEffects.js';
 import {ECONOMY_COSMETICS} from './economyProgress.js';
 
 export const PROFILE_THEMES={
-  graphite:{name:'Grafite — padrão',bg:['#10151b','#1b222b'],panel:'#252d36',accent:'#91a9bf',light:'#d6eaff'},
+  graphite:{name:'Grafite · Nicotine',bg:['#10151b','#1b222b'],panel:'#252d36',accent:mint,light:'#d6eaff'},
   rose:{name:'Rosa noturno',bg:['#211520','#382233'],panel:'#382733',accent:'#f3a0c5',light:'#ffe0ed'},
   blush:{name:'Rosa pastel',bg:['#fff3f5','#f4dce6'],panel:'#fff5f8',accent:'#bb527b',light:'#fff9fb'},
   lilac:{name:'Lilás lunar',bg:['#201a33','#3f315b'],panel:'#362c4a',accent:'#c5b1ff',light:'#f0eaff'},
@@ -110,10 +111,8 @@ function statPos(i){return [L.statX[i%2],L.statsY+Math.floor(i/2)*L.rowH];}
 export async function drawStudioProfile(p,h){
   const a=normalizeAppearance(p.appearance),t=PROFILE_THEMES[a.theme];
   const bg1=color(p.cardBg1,t.bg[0]),bg2=color(p.cardBg2,p.cardBg1?bg1:t.bg[1]),panel=color(p.cardPanelColor,t.panel);
-  const dark=h.isColorDark(bg1),pdark=h.isColorDark(panel);
-  const ink=dark?'#f1f4f8':'#26313d',panelInk=pdark?'#edf1f6':'#26313d';
-  const secondaryInk=pdark?'#b9c4d1':'#526170';
-  const iconInk=pdark?t.light:t.accent;
+  const ui=palette(panel,t.accent);
+  const panelInk=ui.ink,secondaryInk=ui.soft;
   const canvas=createCanvas(W,H),ctx=canvas.getContext('2d');
   const textMask=a.effect==='reflection'?createCanvas(W,H):null;
   const mask=textMask?.getContext('2d')??null;
@@ -122,14 +121,6 @@ export async function drawStudioProfile(p,h){
   if(!p.cardBg1&&!p.cardBg2){
     glow(ctx,695,150,230,t.accent,.10);glow(ctx,85,460,230,t.accent,.05);
   }
-  const frame=(x,y,w,hh,r=20,featured=false)=>{
-    ctx.save();ctx.shadowColor='#00000018';ctx.shadowBlur=4;ctx.shadowOffsetY=2;
-    h.roundRect(ctx,x,y,w,hh,r);ctx.fillStyle=panel;ctx.fill();ctx.restore();
-    ctx.save();h.roundRect(ctx,x,y,w,hh,r);ctx.clip();
-    const shine=ctx.createLinearGradient(x,y,x,y+hh);shine.addColorStop(0,featured?t.accent+'14':'#ffffff09');shine.addColorStop(.46,'#ffffff02');shine.addColorStop(1,'#0000000a');ctx.fillStyle=shine;ctx.fillRect(x,y,w,hh);
-    ctx.restore();h.roundRect(ctx,x,y,w,hh,r);ctx.strokeStyle=t.accent+(featured?'60':'32');ctx.lineWidth=1;ctx.stroke();
-  };
-  h.roundRect(ctx,8,8,784,584,26);ctx.strokeStyle=t.accent+'38';ctx.lineWidth=1;ctx.stroke();
   const [bx,by,bw,bh,br]=L.banner;
   const banner=p._bannerImage?null:p._resolvedBanner??await h.resolveBanner(p.activeBanner,p.guildId,{includeImageData:true});
   let bannerImage=p._bannerImage;
@@ -139,11 +130,12 @@ export async function drawStudioProfile(p,h){
   ctx.save();h.roundRect(ctx,bx,by,bw,bh,br);ctx.clip();
   if(bannerImage)cover(ctx,bannerImage,bx,by,bw,bh);
   else{
-    const colors=banner?.gradient??[bg1,bg2],gradient=ctx.createLinearGradient(bx,by,bx+bw,by+bh);gradient.addColorStop(0,colors[0]);gradient.addColorStop(1,colors[1]);ctx.fillStyle=gradient;ctx.fillRect(bx,by,bw,bh);
-    glow(ctx,282,80,200,t.accent,.25);glow(ctx,690,128,170,t.light,.12);
-    ctx.save();ctx.strokeStyle=t.light;ctx.globalAlpha=.22;ctx.lineWidth=1.2;
-    for(let i=0;i<3;i++){ctx.beginPath();ctx.moveTo(bx-30,by+24+i*14);ctx.bezierCurveTo(170,by+165-i*8,340,by-40+i*11,560,by+40+i*15);ctx.stroke();}ctx.restore();
-
+    const gradient=banner?.gradient;
+    if(gradient?.length>=2){
+      const fill=ctx.createLinearGradient(bx,by,bx+bw,by+bh);
+      fill.addColorStop(0,gradient[0]);fill.addColorStop(1,gradient[1]);
+      ctx.fillStyle=fill;ctx.fillRect(bx,by,bw,bh);
+    }else ribbon(ctx,bx,by,bw,bh,t.accent,bg1);
     if(a.decor==='floral'){botanical(ctx,38,148,.9,t);botanical(ctx,760,62,.9,t,-1);}
     if(a.decor==='cat'){cat(ctx,365,104,36,t.accent,t.light);cat(ctx,440,104,34,t.accent,t.light);ctx.fillStyle=t.accent;heart(ctx,402,61,10);}
     if(a.decor==='bow'){bow(ctx,100,90,31,t.accent,t.light);bow(ctx,700,90,31,t.accent,t.light);}
@@ -151,9 +143,9 @@ export async function drawStudioProfile(p,h){
   ctx.restore();if(background)ctx.clearRect(0,0,W,H);
   h.roundRect(ctx,bx,by,bw,bh,br);ctx.strokeStyle=t.accent+'50';ctx.lineWidth=1;ctx.stroke();
   // Identity is a separate opaque surface, not text on unpredictable banner art.
-  frame(24,211,752,62,17,true);
+  box(ctx,24,201,752,72,17,panel,ui.border);
   const [cx,cy,r]=L.avatar;
-  glow(ctx,cx,cy,115,t.accent,.18);
+  disk(ctx,cx,cy,r+9,panel);
   const ring=ctx.createLinearGradient(cx-r,cy-r,cx+r,cy+r);ring.addColorStop(0,t.light);ring.addColorStop(.48,color(p.ringBorderColor,t.accent));ring.addColorStop(1,t.light);
   disk(ctx,cx,cy,r+5,ring);disk(ctx,cx,cy,r+2,bg1);
   if(p.activeRing)await h.drawAvatarRing(ctx,cx,cy,r+3,p.activeRing);
@@ -165,12 +157,12 @@ export async function drawStudioProfile(p,h){
   const hasDecor=!!p.vipVisual?.decor,hasPet=!!(p.vipVisual?.pet||p.activePet);
   const identityRight=hasDecor?532:hasPet?650:758;
   ctx.textAlign='left';ctx.textBaseline='alphabetic';
-  write(p.username,204,237,identityRight-204,28,panelInk);
+  write(p.username,205,p.bio?.trim()?234:247,identityRight-205,33,panelInk);
   ctx.save();h.roundRect(ctx,201,241,identityRight-201,25,8);ctx.clip();
-  ctx.font='15px BotFont';ctx.fillStyle=secondaryInk;
-  await h.drawBioWithEmojis(ctx,p.bio||'Personalize sua bio no bot.',204,260,identityRight-206,18,15);ctx.restore();
-  if(hasDecor){line(ctx,540,219,540,264,t.accent+'40');ctx.save();ctx.textAlign='center';write('ACESSÓRIO',594,268,100,10,secondaryInk,false);ctx.restore();}
-  if(hasPet){line(ctx,652,219,652,264,t.accent+'40');ctx.save();ctx.textAlign='center';write('COMPANHEIRO',710,268,108,10,secondaryInk,false);ctx.restore();}
+  ctx.font='18px BotFont';ctx.fillStyle=secondaryInk;
+  await h.drawBioWithEmojis(ctx,p.bio||'',205,258,identityRight-207,25,18,true);ctx.restore();
+  if(hasDecor){line(ctx,540,219,540,264,t.accent+'40');}
+  if(hasPet){line(ctx,652,219,652,264,t.accent+'40');}
   if(p.activePet&&!p.vipVisual?.pet){const pet=await h.loadEmojiImg(p.activePet).catch(()=>null);if(pet)ctx.drawImage(pet,688,213,44,44);}
   if(!hasDecor){
     if(a.decor==='floral'){botanical(ctx,41,207,.36,t);botanical(ctx,184,131,.33,t,-1);}
@@ -179,38 +171,57 @@ export async function drawStudioProfile(p,h){
     else if(a.decor==='stars'){twinkle(ctx,42,149,8,t.light);twinkle(ctx,185,201,8,t.accent);}
   }
   const level=p.chatLevel?{level:p.chatLevel.level,current:p.chatLevel.current,needed:p.chatLevel.required}:h.computeLevel(p.xp);
-  const stats=[['Nível',String(level.level)],['XP',level.current+'/'+level.needed],['Reputação',String(p.reps??0)],['Coins',h.fmtCompact(p.balance??0)],['Casado(a)',p.marriedToName??'Nenhum'],['Amigo(a)',p.bestFriendName??'Nenhum']];
-  for(let i=0;i<stats.length;i++){
-    const [x,y]=statPos(i),w=L.statW;
-    frame(x,y,w,66,19);
-    h.roundRect(ctx,x+12,y+9,48,48,13);
-    const iconBg=ctx.createLinearGradient(x,y,x,y+66);iconBg.addColorStop(0,t.accent+'20');iconBg.addColorStop(1,t.accent+'0c');ctx.fillStyle=iconBg;ctx.fill();
-    ctx.strokeStyle=t.accent+'30';ctx.lineWidth=1;ctx.stroke();
-    drawGraphiteIcon(ctx,i,x+36,y+33,31,iconInk);
-    line(ctx,x+70,y+13,x+70,y+53,t.accent+'30');
-    write(stats[i][0],x+82,y+23,270,16,secondaryInk,false);
-    write(stats[i][1],x+82,y+49,i===1?132:i>=4?211:262,26,panelInk);
-    if(i===1){
-      const progress=Math.min(1,Math.max(0,level.needed?level.current/level.needed:0)),bx=x+220,bw=132;
-      ctx.fillStyle=pdark?'#ffffff22':'#00000015';h.roundRect(ctx,bx,y+39,bw,9,4);ctx.fill();
-      if(progress>0){ctx.save();h.roundRect(ctx,bx,y+39,bw,9,4);ctx.clip();const pg=ctx.createLinearGradient(bx,y,bx+bw,y);pg.addColorStop(0,t.accent);pg.addColorStop(1,t.light);ctx.fillStyle=pg;ctx.fillRect(bx,y+39,bw*progress,9);ctx.restore();}
+  const progress=Math.min(1,Math.max(0,level.needed?level.current/level.needed:0));
+  const label=(str,x,y,width)=>write(str,x,y,width,18,secondaryInk,false);
+  const icon=(i,x,y)=>{
+    disk(ctx,x,y,23,mix(panel,ui.accent,.105));
+    drawGraphiteIcon(ctx,i,x,y,29,ui.accent);
+  };
+  // Keep the existing animation anchors shared by the PNG and GIF renderers.
+  box(ctx,24,284,752,66,18,panel,ui.border);
+  icon(0,61,317);
+  write('Nível '+level.level,98,326,211,27,panelInk);
+  icon(1,445,317);
+  label('Experiência',482,312,135);
+  ctx.save();ctx.textAlign='right';
+  write(level.current+' / '+level.needed+' XP',754,312,140,18,ui.accent);
+  ctx.restore();
+  bar(ctx,482,326,272,8,progress,ui);
+  const values=[
+    ['Reputação',String(p.reps??0)],['Coins em mãos',Number(p.balance??0).toLocaleString('pt-BR')],
+    ['Casamento',p.marriedToName||'—'],['Melhor amizade',p.bestFriendName||'—']
+  ];
+  box(ctx,24,360,752,142,18,panel,ui.border);
+  line(ctx,400,374,400,488,ui.border);line(ctx,44,431,756,431,ui.border);
+  for(const [n,[title,value]] of values.entries()){
+    const i=n+2,[x,y]=statPos(i),days=n===2?p.marriedStreak:n===3?p.friendStreak:0;
+    icon(i,x+37,y+33);
+    label(title,x+74,y+25,202);
+    write(value,x+74,y+53,271,25,panelInk);
+    if(days>0){
+      ctx.save();ctx.textAlign='right';write(days+'d',x+345,y+25,72,17,ui.accent);ctx.restore();
     }
-    const days=i===4?p.marriedStreak:i===5?p.friendStreak:0;
-    if(days>0){ctx.fillStyle='#f1a256';ctx.beginPath();ctx.moveTo(x+308,y+28);ctx.bezierCurveTo(x+302,y+20,x+313,y+15,x+311,y+9);ctx.bezierCurveTo(x+325,y+20,x+320,y+28,x+314,y+31);ctx.closePath();ctx.fill();fit(ctx,String(days),x+327,y+27,34,14,panelInk);}
-
   }
-  frame(24,514,448,65,19,true);drawGraphiteIcon(ctx,6,46,532,23,iconInk);write('Conquistas',65,537,160,17,panelInk);
   const keys=h.computeEarnedBadgeKeys(p),hasVipBadge=!!p.vipVisual?.badge;
-  if(hasVipBadge)line(ctx,402,523,402,569,t.accent+'40');
-  const imgs=await Promise.all(keys.map(k=>h.loadEmojiImg(p.guildBadgeEmojis[k]??h.BADGE_DEFS.find(b=>b.key===k)?.defaultEmoji).catch(()=>null)));
-  if(!keys.length)write('Nenhuma conquista ainda',42,560,hasVipBadge?345:408,15,secondaryInk,false);
-  else {const room=hasVipBadge?350:410,limit=Math.floor(room/28),visible=Math.min(keys.length,limit),overflow=keys.length>visible,step=Math.min(37,room/Math.max(1,visible));for(let i=0;i<visible;i++){
-    const x=42+i*step;
-    if(overflow&&i===visible-1){write('+'+(keys.length-visible+1),x,562,28,13,panelInk);break;}disk(ctx,x+13,557,12,h.BADGE_DEFS.find(b=>b.key===keys[i])?.color??t.accent);
-    if(imgs[i])ctx.drawImage(imgs[i],x+3,547,20,20);else twinkle(ctx,x+13,557,7,t.light);
-  }}
-  frame(484,514,292,65,19,true);drawGraphiteIcon(ctx,7,506,532,23,iconInk);write('Assinatura',525,537,225,17,panelInk);
-  write(a.signature||'Seu perfil, seu estilo.',502,561,254,22,panelInk);
+  box(ctx,24,514,448,65,18,panel,ui.border);
+  drawGraphiteIcon(ctx,6,57,546,28,ui.accent);
+  label('Conquistas',79,542,108);
+  write(keys.length+(keys.length===1?' emblema':' emblemas'),79,565,116,16,secondaryInk,false);
+  const imgs=await Promise.all(keys.map(k=>h.loadEmojiImg(p.guildBadgeEmojis?.[k]??h.BADGE_DEFS.find(b=>b.key===k)?.defaultEmoji).catch(()=>null)));
+  const end=hasVipBadge?403:456,step=Math.min(44,(end-199)/Math.max(1,keys.length));
+  if(!keys.length)label('Sem emblemas',213,553,end-225);
+  for(let i=0;i<keys.length;i++){
+    const x=199+(i+.5)*step;
+    disk(ctx,x,547,17,h.BADGE_DEFS.find(b=>b.key===keys[i])?.color??ui.accent);
+    if(imgs[i])ctx.drawImage(imgs[i],x-13,534,26,26);
+    else {
+      const symbol={vip:0,rico:3,poupador:3,colecionador:6,comprador:2,mascote:5,estiloso:7,personalizado:1};
+      drawGraphiteIcon(ctx,symbol[keys[i]]??0,x,547,23,'#0a1220');
+    }
+  }
+  box(ctx,484,514,292,65,18,panel,ui.border);
+  label('Assinatura',502,540,248);
+  write(a.signature||'—',502,565,254,21,panelInk);
   if(!p.vipVisual?.decor)decorations(ctx,a.decor,t);
   await drawVipProfile(ctx,p.vipVisual);
   if(background)return {background,foreground:canvas,bannerRect:[bx,by,bw,bh,br],textMask};

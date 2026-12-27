@@ -9,7 +9,8 @@ import {
   ContainerBuilder, MediaGalleryBuilder, MediaGalleryItemBuilder, MessageFlags,
 } from 'discord.js';
 import prisma from '../../database/client.js';
-import { generateBalanceCard } from '../../utils/economyCards.js';
+import { drawWalletView, walletSummary } from '../../utils/walletView.js';
+import { PROFILE_THEMES, normalizeAppearance } from '../../utils/profileStudioArt.js';
 import { rewardStatus, activeStreak } from '../../utils/economyProgress.js';
 import { getEmoji } from '../../utils/emojiManager.js';
 
@@ -40,15 +41,18 @@ function humanDuration(ms) {
 // ─── Build card ───────────────────────────────────────────────────────────────
 
 export async function buildWalletCard(userId, guildId, guild, target) {
-  const [eco, profile] = await Promise.all([
+  const [eco, profile, member] = await Promise.all([
     prisma.economy.findFirst({ where: { userId, guildId } }),
     prisma.userProfile.findUnique({ where: { userId } }),
+    guild.members.fetch(userId).catch(() => null),
   ]);
-  const member   = await guild.members.fetch(userId).catch(() => null);
   const username = member?.displayName ?? target.username;
-  const avatarUrl = target.displayAvatarURL({ extension: 'png', size: 1024 });
+  const avatarUrl = target.displayAvatarURL({ extension: 'png', size: 256 });
 
-  const buf = await generateBalanceCard({
+  const theme=PROFILE_THEMES[normalizeAppearance({theme:profile?.profileTheme}).theme];
+  const summary=walletSummary(eco?.balance,eco?.bank);
+  const buf = await drawWalletView({
+    accent:theme.accent,
     username,
     avatarUrl,
     balance:          eco?.balance          ?? 0,
@@ -61,7 +65,8 @@ export async function buildWalletCard(userId, guildId, guild, target) {
     walletBg:         profile?.walletBg     ?? null,
     dashboard: {status:rewardStatus(eco),streak:activeStreak(eco),workXp:eco?.workXp??0},
   });
-  return new AttachmentBuilder(buf, { name: 'carteira.png' });
+  return new AttachmentBuilder(buf, { name: 'carteira.png' })
+    .setDescription('Carteira de '+username+'. Total de '+summary.total+' coins. Carteira '+summary.cash+'. Banco '+summary.saved+'.');
 }
 
 // ─── Menu de personalização ────────────────────────────────────────────────────
@@ -71,33 +76,35 @@ function editMenu() {
     new ActionRowBuilder().addComponents(
       new StringSelectMenuBuilder()
         .setCustomId('wallet_menu')
-        .setPlaceholder('✨ Personalizar carteira...')
+        .setPlaceholder('Personalizar carteira')
         .addOptions([
           { label: 'Fundos', value: 'wallet_fundo_preset_btn', emoji: '🖼️' },
           { label: 'Fundo por link', value: 'wallet_fundo_btn', emoji: '🔗' },
           { label: 'Argola', value: 'wallet_ring_btn', emoji: '💠' },
           { label: 'Molduras VIP', value: 'wallet_ring_vip', emoji: '👑' },
-          { label: 'Cor do fundo', value: 'profile_bg_btn', emoji: '🎨' },
-          { label: 'Painel', value: 'profile_panel_btn', emoji: '🟦' },
+          { label: 'Cor do fundo', description: 'Cor compartilhada com o perfil', value: 'profile_bg_btn', emoji: '🎨' },
+          { label: 'Painel', description: 'Cor compartilhada com o perfil', value: 'profile_panel_btn', emoji: '🟦' },
           { label: 'Limpar fundo', value: 'wallet_fundo_reset', emoji: '↩️' },
         ]),
     ),
   ];
 }
 
-export function walletRefreshRow(userId) {
+export function walletRefreshRow(userId,showDetails=true) {
   return new ActionRowBuilder().addComponents(
     new ButtonBuilder()
       .setCustomId(`wallet_refresh:${userId}`)
       .setLabel('Atualizar')
       .setEmoji(REFRESH())
       .setStyle(ButtonStyle.Secondary),
+    ...(showDetails?[new ButtonBuilder().setCustomId('profile_studio:walletInfo:'+userId).setLabel('Detalhes').setStyle(ButtonStyle.Secondary)]:[]),
+    new ButtonBuilder().setCustomId('profile_studio:myProfile').setLabel('Meu perfil').setStyle(ButtonStyle.Primary),
   );
 }
 
 export function walletPayload(file,userId,includeCustomization=false){
-  const card=new ContainerBuilder().addMediaGalleryComponents(new MediaGalleryBuilder().addItems(new MediaGalleryItemBuilder().setURL('attachment://carteira.png')));
-  return {files:[file],components:[card,...(includeCustomization?editMenu():[]),walletRefreshRow(userId)],flags:MessageFlags.IsComponentsV2};
+  const card=new ContainerBuilder().addMediaGalleryComponents(new MediaGalleryBuilder().addItems(new MediaGalleryItemBuilder().setURL('attachment://carteira.png').setDescription(file.description||'Resumo da carteira')));
+  return {files:[file],components:[card,...(includeCustomization?editMenu():[]),walletRefreshRow(userId,includeCustomization)],flags:MessageFlags.IsComponentsV2,allowedMentions:{parse:[],repliedUser:false}};
 }
 
 // ─── Export ───────────────────────────────────────────────────────────────────
@@ -108,17 +115,20 @@ export default {
 
   data: new SlashCommandBuilder()
     .setName('carteira')
-    .setDescription('Ver e personalizar sua carteira de economia'),
+    .setDescription('Consulte seus coins e personalize sua carteira')
+    .addBooleanOption(o=>o.setName('privado').setDescription('Mostrar minha carteira só para mim')),
 
   async execute(interaction) {
-    await interaction.deferReply();
-    const file = await buildWalletCard(
-      interaction.user.id,
-      interaction.guildId,
-      interaction.guild,
-      interaction.user,
-    );
-    return interaction.editReply(walletPayload(file,interaction.user.id,true));
+    if(!interaction.guild)return interaction.reply({content:'Use a carteira no servidor.',flags:MessageFlags.Ephemeral});
+    const hidden=interaction.options?.getBoolean?.('privado')??false;
+    await interaction.deferReply(hidden?{flags:MessageFlags.Ephemeral}:{});
+    try{
+      const file=await buildWalletCard(interaction.user.id,interaction.guildId,interaction.guild,interaction.user);
+      return await interaction.editReply(walletPayload(file,interaction.user.id,true));
+    }catch(error){
+      console.warn('[carteira]',error?.code??error?.name);
+      return interaction.editReply({content:'Não consegui abrir sua carteira. Tente novamente em instantes.'});
+    }
   },
 
   async executePrefix(message, args) {

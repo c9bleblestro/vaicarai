@@ -154,7 +154,7 @@ function tokenizeBio(text) {
   return tokens;
 }
 
-async function drawBioWithEmojis(ctx, text, x, y, maxW, lineH, emojiSz) {
+async function drawBioWithEmojis(ctx, text, x, y, maxW, lineH, emojiSz, leftAligned=false) {
   const tokens = tokenizeBio(text);
   const cache  = new Map();
   await Promise.all(tokens.filter(t => t.type === 'emoji').map(async t => {
@@ -185,9 +185,26 @@ async function drawBioWithEmojis(ctx, text, x, y, maxW, lineH, emojiSz) {
   ctx.save();
   ctx.textAlign = 'left';
   ctx.textBaseline = 'alphabetic';
+  // The compact identity strip has one line. Preserve full bio in Detalhes.
+  if(leftAligned && lines.length){
+    const first=lines[0];
+    const width=()=>first.reduce((sum,item)=>sum+item.width,0);
+    if(lines.length>1||width()>maxW){
+      const dots=ctx.measureText('…').width;
+      while(first.length&&width()+dots>maxW){
+        const last=first.at(-1);
+        if(last.kind==='word'&&last.value.length>1){
+          last.value=Array.from(last.value).slice(0,-1).join('');
+          last.width=ctx.measureText(last.value).width;
+        }else first.pop();
+      }
+      first.push({kind:'word',value:'…',width:dots});
+      lines.length=1;
+    }
+  }
   for (const line of lines) {
     const lineW = line.reduce((total, item) => total + item.width, 0);
-    let cx = x + Math.max(0, (maxW - lineW) / 2);
+    let cx = leftAligned ? x : x + Math.max(0, (maxW - lineW) / 2);
     for (const item of line) {
       if (item.kind === 'emoji') {
         const img = cache.get(item.value);
