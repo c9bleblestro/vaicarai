@@ -10,9 +10,10 @@ import {
 } from 'discord.js';
 import prisma from '../database/client.js';
 import { PLAYLISTS, radioSessions } from './radioManager.js';
-import { musicSessions } from './musicManager.js';
+import { musicSessions, ensureSoundCloud } from './musicManager.js';
 import { isFmVoiceReserved, reserveFmVoice, releaseFmVoice } from './fmVoiceGuard.js';
-import { validQuery, validTrackUrl, openStation, openTrack, openAnnouncement, speechText } from './fmAudio.js';
+import { validFmRequest } from './fmLinks.js';
+import { validTrackUrl, openStation, openTrack, openAnnouncement, speechText } from './fmAudio.js';
 import { resolveFmTrack, safeArtworkUrl, alternativeForFailedTrack } from './fmTracks.js';
 
 export const fmSessions=new Map();
@@ -47,13 +48,13 @@ function timeout(promise,ms){let timer;return Promise.race([promise,new Promise(
 export function fmSourceLabel(track){
   const source=track.platform==='youtube'?'YouTube':'SoundCloud';
   if(track.requestedPlatform==='spotify')return 'Pedido do Spotify · áudio via '+source;
-  if(track.sourceFallback&&track.requestedPlatform==='youtube')return 'YouTube indisponível · versão no '+source;
+  if(track.sourceFallback&&track.requestedPlatform&&track.requestedPlatform!==track.platform)return 'Pedido do '+(track.requestedPlatform==='youtube'?'YouTube':'SoundCloud')+' · áudio via '+source;
   return 'Áudio via '+source;
 }
 export async function createFmRequestItem({userId,name,query,guildId,recipientName=null,message='',anonymous=false,opening=false},resolve=resolveFmTrack){
-  if(!validQuery(query))throw new Error('Use um nome ou link HTTPS do SoundCloud, YouTube ou Spotify.');
+  if(!validFmRequest(query))throw new Error('Use um nome ou link público do YouTube, Spotify ou SoundCloud.');
   let info;
-  try{info=await timeout(resolve(query.trim(),{guildId}),125000);}catch(error){if(error?.suggestions?.length)throw error;throw new Error(error?.message||'Não encontrei uma faixa disponível. Tente outro nome ou link.');}
+  try{info=await timeout(resolve(query.trim(),{guildId}),23500);}catch(error){if(error?.suggestions?.length)throw error;throw new Error(error?.message||'Não encontrei uma faixa disponível. Tente outro nome ou link.');}
   if(!validTrackUrl(info.url))throw new Error('A busca não retornou uma fonte de áudio compatível.');
   if(durationSeconds(info.duration)>900)throw new Error('Escolha uma faixa de até 15 minutos.');
   return {id:randomUUID(),requesterId:userId,requesterName:clip(name,80),recipientName:recipientName?clip(recipientName,80):null,
@@ -158,7 +159,8 @@ export class CommunityRadioSession {
     });
   }
   async refresh(){
-    if(!this.panel||this.refreshing)return;
+    if(!this.panel)return;
+    if(this.refreshing){this.refreshAgain=true;return;}
     this.refreshing=true;
     try{await this.panelOperation(async()=>{
       if(!this.panel)return;
@@ -173,7 +175,7 @@ export class CommunityRadioSession {
       }else console.warn('[FM] Painel:',error?.code??error?.message??error);
       }
     });}
-    finally{this.refreshing=false;}
+    finally{this.refreshing=false;if(this.refreshAgain){this.refreshAgain=false;this.refresh();}}
   }
   mutateQueue(fn){
     const op=this.pending.then(async()=>{
@@ -186,7 +188,7 @@ export class CommunityRadioSession {
     return op;
   }
   async request({userId,name,query,recipientName=null,message='',anonymous=false}){
-    if(!validQuery(query))throw new Error('Use um nome ou link HTTPS do SoundCloud, YouTube ou Spotify.');
+    if(!validFmRequest(query))throw new Error('Use um nome ou link público do YouTube, Spotify ou SoundCloud.');
     checkQueueLimit(this.queue,userId);
     if(this.requesting.has(userId)||Date.now()-(this.requestTimes.get(userId)??0)<10000)throw new Error('Aguarde alguns segundos entre os pedidos.');
     if(this.requesting.size>=5)throw new Error('Muitos pedidos simultâneos. Tente novamente.');
@@ -197,7 +199,7 @@ export class CommunityRadioSession {
       await this.mutateQueue(q=>{checkQueueLimit(q,userId);return {queue:[...q,item],value:item};});
       if(this.phase==='station')this.interrupt('request');
       this.refresh();return item;
-    }catch(error){if(error?.suggestions?.length)this.requestTimes.delete(userId);throw error;}
+    }catch(error){this.requestTimes.delete(userId);throw error;}
     finally{this.requesting.delete(userId);}
   }
   async vote(id,userId){
@@ -230,6 +232,7 @@ export class CommunityRadioSession {
     if(this.stopped||this.skipCurrent){opened.close();return 'skip';}
     this.paused=false;
     return new Promise(resolve=>{
+      const started=Date.now();
       let settled=false,playing=false,startTimer,maxTimer;
       const cleanup=reason=>{
         if(settled)return;settled=true;
@@ -241,14 +244,18 @@ export class CommunityRadioSession {
       };
       const onState=(old,next)=>{
         if(next.status===AudioPlayerStatus.Playing){
-          if(!playing){playing=true;clearTimeout(startTimer);this.lastError='';this.refresh();}
+          if(!playing){
+            playing=true;clearTimeout(startTimer);this.lastError='';
+            if(this.phase==='track'&&this.current)console.log('[FM PLAY]',this.current.track.platform,'start_ms',Date.now()-started);
+            this.refresh();
+          }
         }
         if(next.status===AudioPlayerStatus.Idle&&old.status!==AudioPlayerStatus.Idle)cleanup(playing?'ended':'failed');
       };
       const onError=()=>cleanup(playing?'interrupted':'failed');
       this.finishPlayback=cleanup;
       this.player.on('stateChange',onState);this.player.on('error',onError);
-      startTimer=setTimeout(()=>cleanup('failed'),25000);
+      startTimer=setTimeout(()=>cleanup('failed'),this.phase==='track'?14000:25000);
       if(maxMs)maxTimer=setTimeout(()=>cleanup('limit'),maxMs);
       try{this.player.play(opened.resource);}catch{cleanup('failed');}
     });
@@ -258,18 +265,20 @@ export class CommunityRadioSession {
       this.skipCurrent=false;this.current=await this.next();
       if(this.stopped)break;
       if(this.current){
-        this.phase=this.current.opening?'track':'announcement';this.lastError='';this.refresh();
-        if(!this.current.opening)try{
+        const announce=!this.current.opening&&Boolean(this.current.recipientName);
+        this.phase=announce?'announcement':'track';this.lastError='';this.refresh();
+        if(announce)try{
           const speech=await openAnnouncement(speechText(this.current));
           if(!this.stopped&&!this.skipCurrent)await this.playManaged(speech,45000);else speech.close();
         }catch(error){console.warn('[FM] Locução:',error?.code??'erro');}
         if(!this.stopped&&!this.skipCurrent){
           this.phase='track';this.refresh();
           let outcome='failed';try{outcome=await this.playManaged(openTrack(this.current.track.url),16*60000);}catch(error){console.warn('[FM] Faixa:',error?.message??error);}
-          if(outcome==='failed'&&this.current.track.platform==='youtube'&&!this.stopped&&!this.skipCurrent){
+          if(outcome==='failed'&&!this.stopped&&!this.skipCurrent){
+            this.lastError='Buscando outra fonte';this.refresh();
             const cancelled=new Promise(resolve=>{this.finishPlayback=()=>resolve(null);});
             const alternative=await Promise.race([
-              timeout(alternativeForFailedTrack(this.current.track),35000).catch(()=>null),cancelled
+              timeout(alternativeForFailedTrack(this.current.track),14500).catch(()=>null),cancelled
             ]);
             this.finishPlayback=null;
             if(alternative&&!this.stopped&&!this.skipCurrent){
@@ -289,7 +298,12 @@ export class CommunityRadioSession {
         this.liveKey=stationKey(this.config.station);this.refresh();
         let outcome='failed';try{outcome=await this.playManaged(openStation(PLAYLISTS[this.liveKey].streamUrl));}catch(error){console.warn('[FM] Estação:',error?.message??error);}
         if(!this.stopped&&['failed','ended','interrupted'].includes(outcome)){
-          this.lastError='Fonte temporariamente indisponível';this.refresh();await sleep(4000);
+          this.lastError='Fonte temporariamente indisponível';this.refresh();
+          if(!this.queue.length)await new Promise(done=>{
+            const wake=()=>{clearTimeout(timer);this.finishPlayback=null;done();};
+            const timer=setTimeout(wake,4000);
+            this.finishPlayback=wake;
+          });
         }
       }
     }
@@ -364,6 +378,8 @@ export async function stopFm(guildId,db=prisma){
 let schedulerStarted=false;
 export function startCommunityRadioScheduler(client){
   if(schedulerStarted)return;schedulerStarted=true;let running=false;
+  // Warm up the already configured SoundCloud client outside the first request.
+  ensureSoundCloud().catch(()=>console.warn('[FM SEARCH] soundcloud warmup unavailable'));
   const sync=async()=>{
     if(running)return;running=true;
     try{
@@ -378,3 +394,5 @@ export function startCommunityRadioScheduler(client){
   };
   sync();setInterval(sync,60000).unref?.();
 }
+
+

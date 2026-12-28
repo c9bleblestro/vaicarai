@@ -1,6 +1,6 @@
-import { resolveFmLink } from './fmLinks.js';
-import { lookupCatalog, rememberSpotify, spotifyReferences } from './fmCatalog.js';
-import { trackPlatform, validQuery, validTrackUrl, readTrackMetadata, fmSourceError, discoverFmTracks } from './fmAudio.js';
+import { resolveRequestLink, validFmRequest } from './fmLinks.js';
+import { lookupCatalog, spotifyEmbed, rememberSpotify, spotifyReferences } from './fmCatalog.js';
+import { trackPlatform, discoverCollection, validTrackUrl, readTrackMetadata, fmSourceError, discoverFmTracks } from './fmAudio.js';
 import { searchSoundCloudCandidates } from './musicManager.js';
 
 const clean=v=>String(v??'').trim();
@@ -8,10 +8,10 @@ const normalize=v=>clean(v).normalize('NFKD').replace(/\p{M}/gu,'').toLowerCase(
 const tokens=v=>normalize(v).split(/\s+/).filter(Boolean);
 const meaningful=v=>tokens(v).filter(t=>!['official','audio','video','lyrics','lyric','hd','hq','topic','music','visualizer','oficial','clipe','feat','ft','letra'].includes(t));
 const contains=(value,part)=>(' '+normalize(value)+' ').includes(' '+normalize(part)+' ');
-const versions=/\b(remix|cover|karaoke|sped up|slowed|nightcore|instrumental|live|acoustic|ao vivo|acustico|mashup|reverb)\b/;
+const versions=/\b(remix|mix|extended|edit|bootleg|flip|remake|cover|karaoke|sped up|speed up|slowed|nightcore|instrumental|live|acoustic|ao vivo|acustico|mashup|reverb|8d|bass boosted|versao)\b/;
 const versionMatches=(target,candidate)=>{
-  const found=normalize(candidate).match(versions)?.[0];
-  return !found||contains(target,found);
+  const tags=normalize(candidate).match(new RegExp(versions,'g'))??[];
+  return tags.every(tag=>contains(target,tag));
 };
 export function safeArtworkUrl(value){
   try{const u=new URL(value);return u.protocol==='https:'&&!u.username&&!u.password&&!u.port&&u.href.length<=2048?u.href:null;}catch{return null;}
@@ -24,7 +24,7 @@ function coverSize(value){
   return u.href;
 }
 async function json(url){
-  const r=await fetch(url,{signal:AbortSignal.timeout(6500),redirect:'error'});
+  const r=await fetch(url,{signal:AbortSignal.timeout(4000),redirect:'error'});
   if(!r.ok)throw new Error('Metadados indisponíveis.');
   return r.json();
 }
@@ -56,6 +56,7 @@ function editDistance(a,b){
 }
 function similarity(a,b){
   if(a===b)return 1;
+  if(a.length>48||b.length>48)return 0;
   if(a.length>=3&&b.startsWith(a))return .78;
   if(a.length>=4&&b.length>=4&&editDistance(a,b)<=(a.length>=7?2:1))return .72;
   return 0;
@@ -82,7 +83,9 @@ export function rankCandidates(query,tracks,reference=null){
     if(base<0)continue;
     const direct=reference?.youtube===t.url;
     const matched=reference&&normalize(reference.title)===normalize(t.title)&&contains(t.uploader,reference.artist);
-    const score=base+(direct?40:matched?20:0);
+    const duration=t.durationSeconds||(/^\d+:\d{2}$/.test(t.duration??'')?t.duration.split(':').reduce((n,v)=>60*n+Number(v),0):0);
+    const delta=reference?.seconds&&duration?Math.abs(duration-reference.seconds):null;
+    const score=base+(direct?40:matched?20:0)+(delta===null?0:delta<=3?22:-Math.min(30,delta));
     if(!unique.has(t.url)||score>unique.get(t.url).score)unique.set(t.url,{track:t,score});
   }
   return [...unique.values()].sort((a,b)=>b.score-a.score).map(x=>x.track);
@@ -113,72 +116,103 @@ function chooseVersion(query,tracks,{strict,confirm,reference}){
   if(confirm||(!strict&&ambiguous.length))throw suggestionError(ranked);
   return top;
 }
-async function searchPlayable(query,{search,inspect,discover,catalog,onlySoundCloud=false,strict=false,confirm=false,reference=null,youtubeResults=null}){
-  const nearby=[],seen=new Set();
+// Start a second source only if needed. A hanging preferred source must
+// never delay a verified match. Both promises always have rejection handlers.
+async function prefer(first,second,headStart=500){
+  const outcome=fn=>Promise.resolve().then(fn).then(value=>({value}),error=>({error}));
+  const a=outcome(first);
+  let timer;
+  const settled=await Promise.race([a,new Promise(done=>{timer=setTimeout(done,headStart);})]);
+  clearTimeout(timer);
+  if(settled?.value)return settled.value;
+  if(settled?.error?.code==='EXTRACTOR_MISSING'||settled?.error?.suggestions)throw settled.error;
+  const b=outcome(second);
+  const fastest=settled??await Promise.race([a,b]);
+  if(fastest.value)return fastest.value;
+  if(fastest.error?.code==='EXTRACTOR_MISSING')throw fastest.error;
+  const [primary,backup]=await Promise.all([a,b]);
+  if(primary.error?.suggestions)throw primary.error;
+  if(primary.value||backup.value)return primary.value||backup.value;
+  if(backup.error?.suggestions)throw backup.error;
+  if(primary.error||backup.error)throw primary.error??backup.error;
+  return null;
+}
+async function searchPlayable(query,{search,inspect,discover,onlySoundCloud=false,onlyYoutube=false,
+  strict=false,confirm=false,reference=null,youtubeResults=null,signal}){
+  const nearby=[],checks=new Map();
   let failure;
   const attempt=async fn=>{
     try{return await fn()??[];}catch(e){failure=e;return [];}
   };
-  const inspectGroup=async(platform,tracks,limit)=>{
-    const ordered=rankCandidates(query,tracks,reference).filter(t=>trackPlatform(t.url)===platform&&!seen.has(t.url)).slice(0,limit);
-    for(let i=0;i<ordered.length;i+=3){
-      const batch=ordered.slice(i,i+3);
-      for(const t of batch)seen.add(t.url);
-      const results=await Promise.allSettled(batch.map(async t=>inspect(t.url)));
-      const exact=[];
-      let restricted=false;
-      for(const result of results){
-        if(result.status==='rejected'){
-          failure=result.reason;
-          if(failure?.code==='EXTRACTOR_MISSING')throw failure;
-          if(failure?.code==='SOURCE_RESTRICTED')restricted=true;
-          continue;
-        }
-        const t=result.value;
-        if(!validTrackUrl(t?.url)||trackPlatform(t.url)!==platform||candidateScore(query,t)<0)continue;
-        if(strictMatch(query,t))exact.push(t);
-        else if(versionMatches(t.title,query))nearby.push(t);
+  const inspectGroup=async(platform,tracks)=>{
+    if(signal?.aborted)return null;
+    const candidates=tracks.filter(t=>trackPlatform(t?.url)===platform&&
+      !(platform==='soundcloud'&&['0:30','00:30'].includes(t.duration)&&(!reference?.seconds||reference.seconds>60)));
+    // Flat SoundCloud results can omit the artist. Verify the full metadata
+    // before matching instead of dropping those entries during ranking.
+    const ordered=rankCandidates(query,candidates,reference);
+    for(const t of candidates){
+      if(!t.uploader&&validTrackUrl(t.url)&&t.title&&meaningful(t.title).some(w=>meaningful(query).includes(w))&&versionMatches(query,t.title)&&!ordered.some(x=>x.url===t.url))ordered.push(t);
+    }
+    const shortlist=ordered.slice(0,platform==='soundcloud'?5:3);
+    const check=async t=>{
+      if(!t||signal?.aborted)return null;
+      if(!checks.has(t.url))checks.set(t.url,Promise.resolve().then(()=>inspect(t.url)));
+      let result;
+      try{result=await checks.get(t.url);}
+      catch(e){
+        failure=e;
+        if(e?.code==='EXTRACTOR_MISSING')throw e;
+        return null;
       }
-      const chosen=chooseVersion(query,exact,{strict,confirm,reference});
-      if(chosen)return chosen;
-      if(restricted&&platform==='youtube')break;
+      if(!validTrackUrl(result?.url)||trackPlatform(result.url)!==platform||candidateScore(query,result)<0)return null;
+      if(reference?.seconds&&result.durationSeconds&&Math.abs(reference.seconds-result.durationSeconds)>Math.max(12,reference.seconds*.08))return null;
+      if(strictMatch(query,result)){
+        // Extra title words can indicate a completely different recording.
+        // Keep those in the picker when neither the title nor artist is exact.
+        const q=meaningful(query);
+        const extra=meaningful(result.title).filter(word=>!q.includes(word));
+        if(extra.length<2||contains(query,result.title)||contains(query,result.uploader))return result;
+      }
+      if(versionMatches(result.title,query))nearby.push(result);
+      return null;
+    };
+    if(!shortlist.length)return null;
+    const ambiguous=confirm||(!strict&&shortlist.some(t=>normalize(t.title)===normalize(shortlist[0].title)&&normalize(t.uploader)!==normalize(shortlist[0].uploader)));
+    if(ambiguous){
+      const matches=(await Promise.all(shortlist.slice(0,3).map(check))).filter(Boolean);
+      return chooseVersion(query,matches,{strict,confirm,reference});
+    }
+    const top=shortlist.length===1?await check(shortlist[0]):await prefer(()=>check(shortlist[0]),()=>check(shortlist[1]),2200);
+    if(top)return top;
+    if(platform==='youtube'&&failure?.code==='SOURCE_RESTRICTED')return null;
+    for(const item of shortlist.slice(2)){
+      const candidate=await check(item);
+      if(candidate)return candidate;
     }
     return null;
   };
-  // Resolve the preferred sources before starting a SoundCloud search.
-  if(!onlySoundCloud&&discover){
-    const yt=youtubeResults??await attempt(()=>discover(query,'youtube',15));
+  const youtube=async()=>{
+    if(!discover||signal?.aborted)return null;
+    const yt=youtubeResults?await youtubeResults:await attempt(()=>discover(query,'youtube',15));
     const preferred=reference?.youtube?[{url:reference.youtube,title:reference.title,uploader:reference.artist},...yt]:yt;
-    const best=await inspectGroup('youtube',preferred,3);
-    if(best)return best;
-  }
-  const scSearch=async (q,limit=6)=>{
-    const [primary,secondary]=await Promise.all([
-      attempt(()=>deadline(search(q,15),9000)),
-      discover?attempt(()=>discover(q,'soundcloud',15)):[]
-    ]);
-    return inspectGroup('soundcloud',[...primary,...secondary],limit);
+    return inspectGroup('youtube',preferred);
   };
-  const best=await scSearch(query);
+  // The public search index often returns different uploads for "title artist"
+  // and "artist - title". Keep the second spelling for independent discovery.
+  const scQuery=reference?.artist&&reference?.title?reference.artist+' - '+reference.title:query;
+  const soundcloud=()=>prefer(
+    async()=>inspectGroup('soundcloud',await attempt(()=>deadline(search(scQuery,15),12500))),
+    async()=>discover&&!signal?.aborted?inspectGroup('soundcloud',await attempt(()=>discover(query,'soundcloud',15))):null,450
+  );
+  const best=onlySoundCloud?await soundcloud():onlyYoutube?await youtube():await prefer(youtube,soundcloud,650);
   if(best)return best;
-  if(discover&&![...seen].some(url=>trackPlatform(url)==='soundcloud')){
-    let variant=meaningful(query).join(' ');
-    if(!strict&&catalog&&!reference){
-      const matches=await attempt(()=>deadline(catalog(query),4500));
-      const match=matches.find(t=>candidateScore(query,{title:t.trackName,uploader:t.artistName})>=90);
-      if(match)variant=clean(match.trackName)+' '+clean(match.artistName);
-    }
-    if(variant&&normalize(variant)!==normalize(query)){
-      const next=await scSearch(variant,3);
-      if(next)return next;
-    }
-  }
   if(nearby.length)throw suggestionError(rankCandidates(query,nearby));
-  if(failure?.code==='EXTRACTOR_MISSING')throw failure;
+  if(failure?.code==='EXTRACTOR_MISSING'||failure?.code==='SOURCE_TIMEOUT')throw failure;
   throw new Error('Não encontrei uma faixa pública reproduzível que corresponda ao pedido. Tente outro nome ou artista.');
 }
 function youtubeSearchQuery(meta){
-  const title=clean(meta.title).replace(/\s*[\[(](?:official (?:music )?video|official audio|lyric(?:s| video)?|clipe oficial|audio oficial|visualizer)[\])]\s*/gi,' ').trim();
+  const title=clean(meta.title).replace(/\s*[\[(](?:4k|hd|uhd|remaster(?:ed)?)(?:\s+remaster(?:ed)?)?[\])]/ig,'').replace(/\s*[\[(](?:official (?:music )?video|official audio|lyric(?:s| video)?|clipe oficial|audio oficial|visualizer)[\])]\s*/gi,' ').trim();
   const artist=clean(meta.artist).replace(/VEVO$/i,'').replace(/\s+-\s+Topic$/i,'').trim();
   if(/\s[-–—|]\s/.test(title))return title;
   return artist&&contains(title,artist)?title:(title+' '+artist).trim();
@@ -188,21 +222,89 @@ function matchReference(query,refs){
     strictMatch(query,{title:r.title,uploader:r.artist})&&strictMatch(r.title+' '+r.artist,{title:query,uploader:''}));
   return matching.length===1?matching[0]:null;
 }
-export async function resolveFmTrack(raw,deps={}){
-  if(!validQuery(raw))throw new Error('Use nome + artista ou link de uma faixa individual do SoundCloud, YouTube ou Spotify.');
-  const query=await resolveFmLink(raw,deps.redirect)??clean(raw);
-  const inspect=deps.inspect??readTrackMetadata,search=deps.search??searchSoundCloudCandidates,catalog=deps.catalog??catalogSearch;
-  const platform=trackPlatform(query);
+async function collectionChoices(link,deps){
+  const tracks=await (link.platform==='spotify'?(deps.embed??spotifyEmbed):(deps.collection??discoverCollection))(link.url)
+    .catch(()=>{throw new Error('Não consegui ler a lista pública. Tente o link de uma música.');});
+  const list=tracks.filter(t=>t.title&&trackPlatform(t.url)===link.platform&&!(t.durationSeconds>900)).slice(0,25);
+  if(!list.length)throw new Error('A lista não tem faixas públicas compatíveis. Envie uma música de até 15 minutos.');
+  const e=suggestionError(list);
+  e.collection=true;
+  e.suggestions=list.map(t=>({...t,duration:t.durationSeconds?Math.floor(t.durationSeconds/60)+':'+String(t.durationSeconds%60).padStart(2,'0'):''}));
+  throw e;
+}
+async function directTrack(query,platform,options,deps){
+  let directError;
+  const direct=async()=>{
+    try{
+      const result=await options.inspect(query);
+      if(trackPlatform(result?.url)!==platform)throw fmSourceError('SOURCE_UNAVAILABLE');
+      return {track:result,sourceFallback:false};
+    }catch(error){directError=error;throw error;}
+  };
+  const alternative=async()=>{
+    if(directError?.code==='FM_DURATION')throw directError;
+    const info=platform==='youtube'?(deps.youtube??youtubeInfo):(deps.soundcloud??soundcloudInfo);
+    const meta=await info(query);
+    const name=youtubeSearchQuery(meta);
+    if(options.signal.aborted||!name||(!meta.artist&&!/\s[-–—|]\s/.test(name)))return null;
+    const track=await searchPlayable(name,{...options,onlySoundCloud:platform==='youtube',onlyYoutube:platform==='soundcloud',strict:true});
+    return {track,sourceFallback:true};
+  };
+  try{return await prefer(direct,alternative,1700);}
+  catch(error){
+    if(error?.suggestions||error?.code==='EXTRACTOR_MISSING'||error?.code==='FM_DURATION')throw error;
+    if(directError?.code==='SOURCE_RESTRICTED')throw Object.assign(new Error('A plataforma não liberou o áudio e não encontrei uma versão pública correspondente. Tente o título e artista.'),{code:directError.code});
+    throw directError?.code?directError:fmSourceError('SOURCE_UNAVAILABLE');
+  }
+}
+async function soundcloudInfo(url){
+  const d=await json('https://soundcloud.com/oembed?format=json&url='+encodeURIComponent(url));
+  const artist=clean(d.author_name);
+  const title=clean(d.title).replace(/ by [^\n]+$/i,'');
+  if(!artist||!title)throw fmSourceError('SOURCE_UNAVAILABLE');
+  return {title,artist};
+}
+// Short-lived cache of public metadata only. Do not cache failures or store
+// requesters, dedications, or signed audio addresses in the search index.
+const recentLookups=new Map();
+function cached(key,load){
+  const hit=recentLookups.get(key);
+  if(hit&&hit.until>Date.now())return hit.task;
+  const task=Promise.resolve().then(load);
+  if(recentLookups.size>=80)recentLookups.delete(recentLookups.keys().next().value);
+  recentLookups.set(key,{task,until:Date.now()+90000});
+  const clear=()=>{if(recentLookups.get(key)?.task===task)recentLookups.delete(key);};
+  task.then(v=>{if(!v||Array.isArray(v)&&!v.length)clear();},clear);
+  return task;
+}
+const soundSearch=(q,n)=>cached('sc:'+q.toLowerCase(),()=>deadline(searchSoundCloudCandidates(q,n),12500));
+const spotifyMetadata=url=>cached(url,()=>spotifyEmbed(url));
+async function resolve(raw,deps,signal){
+  if(!validFmRequest(raw))throw new Error('Use nome e artista ou um link público do SoundCloud, YouTube ou Spotify.');
+  const link=await resolveRequestLink(raw,deps.redirect);
+  if(link?.collection)return collectionChoices(link,deps);
+  const query=link?.url??clean(raw);
+  const inspect=deps.inspect??readTrackMetadata,search=deps.search??soundSearch,catalog=deps.catalog??catalogSearch;
+  const platform=link?.platform??null;
   const discover=deps.discover??(deps.search?null:discoverFmTracks);
-  const options={inspect,search,discover,catalog};
+  const options={inspect,search,discover,signal};
   const lookup=deps.lookup??lookupCatalog;
-  const references=async()=>{try{return await lookup(query);}catch{return [];}};
+  const references=async()=>{try{return await deadline(lookup(query),4500);}catch{return [];}};
   let track,requested,sourceFallback=false;
   if(platform==='spotify'){
-    const [entry]=await references();
-    requested=entry??await (deps.spotify??spotifyInfo)(query).catch(()=>{throw new Error('Não consegui identificar a faixa do Spotify. Envie o nome da música e do artista.');});
+    const identify=async()=>{
+      if(deps.spotify)return deps.spotify(query);
+      const embedded=(deps.embed??spotifyMetadata)(query).catch(()=>null);
+      return prefer(()=>embedded,async()=>{
+        const basic=await spotifyInfo(query);
+        return basic.artist?basic:(await embedded)??basic;
+      },1200);
+    };
+    try{requested=await prefer(async()=>(await references())[0],identify,150);}
+    catch{throw new Error('Não consegui identificar a faixa do Spotify. Envie o nome da música e do artista.');}
+    if(!requested?.title)throw new Error('Não consegui identificar a música. Tente o título e artista.');
+    if(requested?.seconds>900)throw new Error('Escolha uma faixa de até 15 minutos.');
     requested={...requested,spotify:query};
-    // Omit the artist only for a manual choice. Never guess a recording from its title.
     const full=clean(requested.title+' '+(requested.artist||''));
     try{
       track=await searchPlayable(full,{...options,strict:true,confirm:!requested.artist,reference:requested});
@@ -214,37 +316,20 @@ export async function resolveFmTrack(raw,deps={}){
     }
     sourceFallback=true;
   }else if(platform){
-    try{track=await inspect(query);}
-    catch(error){
-      if(error?.code==='EXTRACTOR_MISSING')throw error;
-      if(platform!=='youtube')throw error?.code?error:fmSourceError('SOURCE_UNAVAILABLE');
-      try{
-        const meta=await (deps.youtube??youtubeInfo)(query);
-        track=await searchPlayable(youtubeSearchQuery(meta),{...options,onlySoundCloud:true,strict:true});
-        sourceFallback=true;
-      }catch(fallbackError){
-        if(fallbackError?.code==='EXTRACTOR_MISSING'||fallbackError?.suggestions)throw fallbackError;
-        if(error?.code==='SOURCE_RESTRICTED')throw Object.assign(new Error('O YouTube não liberou este áudio e não encontrei uma versão pública correspondente. Pesquise pelo título e artista.'),{code:error.code});
-        throw error?.code?error:fmSourceError('SOURCE_UNAVAILABLE');
-      }
-    }
-    if(!sourceFallback&&trackPlatform(track.url)!==platform)throw new Error('Não consegui confirmar a fonte original dessa faixa.');
+    ({track,sourceFallback}=await directTrack(query,platform,options,deps));
   }else{
-    // Query the catalogs concurrently, with a single YouTube discovery per request.
-    const [refs,youtubeResults]=await Promise.all([
-      references(),
-      discover?Promise.resolve().then(()=>discover(query,'youtube',15)).catch(error=>{
-        if(error?.code==='EXTRACTOR_MISSING')throw error;
-        return [];
-      }):[],
-    ]);
-    requested=matchReference(query,refs)??matchReference(query,spotifyReferences(deps.guildId));
+    const refs=references();
+    const youtubeResults=discover?Promise.resolve().then(()=>discover(query,'youtube',15)).catch(()=>[]):[];
+    requested=matchReference(query,await deadline(refs,250).catch(()=>[]))??matchReference(query,spotifyReferences(deps.guildId));
     track=await searchPlayable(query,{...options,reference:requested,youtubeResults});
+    requested??=matchReference(query,await deadline(refs,5).catch(()=>[]));
     if(requested&&!strictMatch(requested.title+' '+requested.artist,track))requested=null;
   }
   if(!validTrackUrl(track.url))throw new Error('Fonte de áudio incompatível.');
   let album=null;
-  try{album=matchCatalog(await deadline(catalog((requested?.title??track.title)+' '+(requested?.artist??track.uploader)),6500),{title:requested?.title??track.title,uploader:requested?.artist??track.uploader});}catch{}
+  if(deps.catalog||(!track.thumbnail&&!requested?.artwork)){
+    try{album=matchCatalog(await deadline(catalog((requested?.title??track.title)+' '+(requested?.artist??track.uploader)),200),{title:requested?.title??track.title,uploader:requested?.artist??track.uploader});}catch{}
+  }
   const artwork=coverSize(requested?.artwork)||coverSize(album?.artworkUrl100)||coverSize(track.thumbnail);
   if(requested?.spotify)rememberSpotify(deps.guildId,requested);
   return {...track,
@@ -256,18 +341,35 @@ export async function resolveFmTrack(raw,deps={}){
     spotifyUrl:requested?.spotify??null,
   };
 }
+export async function resolveFmTrack(raw,deps={}){
+  const controller=new AbortController(),start=Date.now();
+  try{
+    const result=await deadline(resolve(raw,deps,controller.signal),22000);
+    console.log('[FM RESOLVE]',result.requestedPlatform||'search',result.platform,'ms',Date.now()-start);
+    return result;
+  }
+  finally{controller.abort();}
+}
 
 // One independent, verified alternative if playback never started. Never requeue a
 // playing track or replay it after a listener skipped it.
 export async function alternativeForFailedTrack(track,deps={}){
-  if(track?.platform!=='youtube'||!track.title||!track.uploader)return null;
+  if(!['youtube','soundcloud'].includes(track?.platform)||!track.title||!track.uploader||track.sourceFallback&&track.requestedPlatform!=='spotify')return null;
+  const fromYoutube=track.platform==='youtube';
   const query=youtubeSearchQuery({title:track.title,artist:track.uploader});
   const alternative=await searchPlayable(query,{
-    onlySoundCloud:true,strict:true,inspect:deps.inspect??readTrackMetadata,
-    search:deps.search??searchSoundCloudCandidates,discover:deps.discover??discoverFmTracks
+    onlySoundCloud:fromYoutube,onlyYoutube:!fromYoutube,strict:true,inspect:deps.inspect??readTrackMetadata,
+    search:deps.search??soundSearch,discover:deps.discover??discoverFmTracks
   });
-  if(trackPlatform(alternative.url)!=='soundcloud')return null;
-  return {...alternative,platform:'soundcloud',sourceFallback:true,
-    requestedPlatform:track.requestedPlatform??'youtube',spotifyUrl:track.spotifyUrl??null,
+  const platform=trackPlatform(alternative.url);
+  if(!platform||platform===track.platform)return null;
+  return {...alternative,platform,sourceFallback:true,
+    requestedPlatform:track.requestedPlatform??track.platform,spotifyUrl:track.spotifyUrl??null,
     artwork:safeArtworkUrl(alternative.thumbnail)};
 }
+
+
+
+
+
+

@@ -39,7 +39,7 @@ export function buildQueuePayload(s,member){
 }
 export function buildRequestModal(recipientId=null,anonymous=false){
   const modal=new ModalBuilder().setCustomId(recipientId?'fm:submit:'+recipientId+':'+(anonymous?'1':'0'):'fm:submit:request').setTitle(recipientId?'Dedicar uma música':'Pedir uma música');
-  modal.addComponents(new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('query').setLabel('Música + artista ou link da faixa').setPlaceholder('Spotify, YouTube, YouTube Music ou SoundCloud').setStyle(TextInputStyle.Short).setMaxLength(2048).setRequired(true)));
+  modal.addComponents(new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('query').setLabel('Nome, link da faixa ou playlist').setPlaceholder('YouTube, Spotify ou SoundCloud • até 15 min').setStyle(TextInputStyle.Short).setMaxLength(2048).setRequired(true)));
   if(recipientId)modal.addComponents(new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('message').setLabel('Recado público, lido pelo locutor (opcional)').setStyle(TextInputStyle.Paragraph).setMaxLength(240).setRequired(false)));
   return modal;
 }
@@ -50,21 +50,21 @@ async function makeRequest(s,user,member,query,recipient,message,anonymous){
   return '✅ **'+safe(item.track.title)+'** adicionada à fila!\n'+fmSourceLabel(item.track)+'.'+(recipient?' A dedicatória aparecerá quando tocar.':'')+'\n'+panelNotice(s);
 }
 const pendingChoices=new Map();
-export function buildTrackChoicePayload(id,tracks){
-  return {...textResult('🎵 Encontrei estas opções. Escolha a faixa que você queria.'),components:[new ActionRowBuilder().addComponents(
+export function buildTrackChoicePayload(id,tracks,collection=false){
+  return {...textResult(collection?'**♫  Nicotine FM  •  Seleção da lista**\nEscolha uma faixa entre as primeiras '+tracks.length+' opções. Só ela entra na fila.': '🎵 Encontrei estas opções. Escolha a faixa que você queria.'),components:[new ActionRowBuilder().addComponents(
     new StringSelectMenuBuilder().setCustomId('fm:choose:'+id).setPlaceholder('Escolher música').addOptions(tracks.map((t,index)=>new StringSelectMenuOptionBuilder()
-      .setLabel(clip(t.title||'Música',100)).setDescription(clip((t.uploader||'Artista desconhecido')+' • '+(t.platform==='youtube'?'YouTube':'SoundCloud')+' • '+(t.duration||''),100)).setValue(String(index))))
+      .setLabel(clip(t.title||'Música',100)).setDescription(clip((t.uploader||'Artista desconhecido')+' • '+(t.platform==='youtube'?'YouTube':t.platform==='spotify'?'Spotify':'SoundCloud')+' • '+(t.duration||''),100)).setValue(String(index))))
   )]};
 }
 async function withTrackChoice(guildId,userId,query,action){
   try{return textResult(await action(query));}
   catch(error){
     if(!error?.suggestions?.length)throw error;
-    const id=randomUUID(),tracks=error.suggestions.slice(0,5);
+    const id=randomUUID(),tracks=error.suggestions.slice(0,error.collection?25:5);
     for(const [key,p] of pendingChoices)if(p.expires<Date.now()||p.guildId===guildId&&p.userId===userId)pendingChoices.delete(key);
     while(pendingChoices.size>=200)pendingChoices.delete(pendingChoices.keys().next().value);
     pendingChoices.set(id,{guildId,userId,tracks,action,expires:Date.now()+120000});
-    return buildTrackChoicePayload(id,tracks);
+    return buildTrackChoicePayload(id,tracks,error.collection);
   }
 }
 async function chooseTrack(i,id){
@@ -75,9 +75,9 @@ async function chooseTrack(i,id){
   pendingChoices.delete(id);
   await i.deferUpdate();
   try{
-    const result=await p.action(t.url);
+    const result=await withTrackChoice(i.guildId,i.user.id,t.url,p.action);
     if(t.spotifyRequest)rememberSpotify(i.guildId,{spotify:t.spotifyRequest,title:t.title,artist:t.uploader});
-    return i.editReply({...textResult(result),components:[]});
+    return i.editReply({components:[],...result});
   }
   catch(e){return i.editReply({...textResult('❌ '+friendly(e)),components:[]});}
 }
@@ -142,20 +142,20 @@ export async function handleFmInteraction(i){
 async function diagnostic(member){
   if(!admin(member))throw new Error('Apenas a administração pode consultar o diagnóstico.');
   const result=await checkFmRuntime();
-  return ' **Diagnóstico da Nicotine FM**\nExtrator: '+(result.extractor?'✅ '+result.extractor:'❌ indisponível')+'\nFFmpeg: '+(result.ffmpeg?'✅ '+result.ffmpeg:'❌ indisponível')+'\nCatálogo de links Spotify: '+(process.env.MUSICFETCH_TOKEN?.trim()?'configurado':'links individuais e referências locais')+'\n-# O acesso ao áudio depende da faixa e da plataforma.';
+  return ' **Diagnóstico da Nicotine FM**\nExtrator: '+(result.extractor?'✅ '+result.extractor:'❌ indisponível')+'\nFFmpeg: '+(result.ffmpeg?'✅ '+result.ffmpeg:'❌ indisponível')+'\nCatálogo de links Spotify: '+(process.env.MUSICFETCH_TOKEN?.trim()?'configurado':'faixas, álbuns e playlists públicas')+'\n-# O acesso ao áudio depende da faixa e da plataforma.';
 }
 const data=new SlashCommandBuilder().setName('fm').setDescription('Nicotine FM — rádio comunitária e dedicatórias')
   .addSubcommand(sub=>sub.setName('iniciar').setDescription('Admin: configura e liga a rádio oficial')
-    .addStringOption(o=>o.setName('musica').setDescription('Música inicial: nome + artista ou link da faixa').setMaxLength(2048))
+    .addStringOption(o=>o.setName('musica').setDescription('Música inicial, link ou lista pública').setMaxLength(2048))
     .addChannelOption(o=>o.setName('voz').setDescription('Call da rádio (padrão: sua call atual)').addChannelTypes(ChannelType.GuildVoice))
     .addChannelOption(o=>o.setName('painel').setDescription('Canal do painel (vazio: não publica)').addChannelTypes(ChannelType.GuildText))
     .addStringOption(o=>o.setName('estacao').setDescription('Programação quando a fila estiver vazia').addChoices(...stationChoices))
     .addRoleOption(o=>o.setName('dj').setDescription('Cargo autorizado a controlar a programação')))
   .addSubcommand(sub=>sub.setName('pedir').setDescription('Adiciona uma música à fila da rádio')
-    .addStringOption(o=>o.setName('musica').setDescription('Nome + artista ou link de faixa do Spotify, YouTube ou SoundCloud').setMaxLength(2048).setRequired(true)))
+    .addStringOption(o=>o.setName('musica').setDescription('Nome e artista, faixa, álbum ou playlist do Spotify, YouTube ou SoundCloud').setMaxLength(2048).setRequired(true)))
   .addSubcommand(sub=>sub.setName('dedicar').setDescription('Dedica uma música a outro membro com recado público')
     .addUserOption(o=>o.setName('membro').setDescription('Quem recebe a dedicatória').setRequired(true))
-    .addStringOption(o=>o.setName('musica').setDescription('Nome + artista ou link de faixa do Spotify, YouTube ou SoundCloud').setRequired(true).setMaxLength(2048))
+    .addStringOption(o=>o.setName('musica').setDescription('Nome e artista, faixa, álbum ou playlist do Spotify, YouTube ou SoundCloud').setRequired(true).setMaxLength(2048))
     .addStringOption(o=>o.setName('mensagem').setDescription('Recado público que poderá ser lido pelo locutor').setMaxLength(240))
     .addBooleanOption(o=>o.setName('anonimo').setDescription('Esconder seu nome do público')))
   .addSubcommand(sub=>sub.setName('fila').setDescription('Mostra a fila e permite votar'))
@@ -255,3 +255,4 @@ export default {
     }catch(e){return respond('❌ '+friendly(e));}
   },
 };
+

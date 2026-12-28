@@ -33,7 +33,7 @@ test('link direto permanece na fonte solicitada, álbum aparece em alta resoluç
 test('Spotify resolve por título e artista sem fingir que reproduz o Spotify',async()=>{
   const calls=[];
   const result=await resolveFmTrack(sp,{spotify:async()=>({title:'Die For You',artist:'The Weeknd',artwork:'https://i.scdn.co/image/test'}),search:async q=>{calls.push(q);return [{...song,title:'Die For You Remix'},song];},inspect:async url=>{assert.equal(url,sc);return song;},catalog:async()=>[album]});
-  assert.deepEqual(calls,['Die For You The Weeknd']);assert.equal(result.platform,'soundcloud');
+  assert.deepEqual(calls,['The Weeknd - Die For You']);assert.equal(result.platform,'soundcloud');
   assert.equal(result.artwork,'https://i.scdn.co/image/test');assert.equal(result.album,'Starboy');
 });
 test('pesquisa não aceita remix por engano e conserva imagem da faixa sem capa confirmada',async()=>{
@@ -158,7 +158,7 @@ test('falha no catálogo e restrição no YouTube preservam a opção SoundCloud
     inspect:async url=>{if(url===yt)throw fmSourceError('SOURCE_RESTRICTED');return song;},
     search:async()=>[song],catalog:async()=>[]
   });
-  assert.equal(result.url,sc);assert.deepEqual(calls,['youtube','soundcloud']);
+  assert.equal(result.url,sc);assert.deepEqual(calls,['youtube']); // play-dl já resolveu, sem uma segunda busca redundante.
 });
 test('catálogo opcional aceita só links de faixas e ignora resultados sem identificação',async()=>{
   const previous=process.env.MUSICFETCH_TOKEN;
@@ -196,3 +196,5 @@ test('origem da faixa é explícita e duração do campo suporta compartilhament
   assert.equal(req.track.spotifyUrl,sp);
   assert.equal(buildRequestModal().toJSON().components[0].components[0].max_length,2048);
 });
+
+

@@ -36,14 +36,16 @@ function formatDuration(secs) {
 }
 
 // ─── SoundCloud: inicializa client_id automaticamente ────────────────────────
-let _scReady = false;
-
-async function ensureSoundCloud() {
-  if (_scReady) return;
-  const id = await playdl.getFreeClientID();
-  await playdl.setToken({ soundcloud: { client_id: id } });
-  _scReady = true;
-  console.log('[MUSIC] SoundCloud client_id inicializado.');
+let scReady;
+export function ensureSoundCloud() {
+  if (!scReady) {
+    scReady = (async () => {
+      const id = await playdl.getFreeClientID();
+      await playdl.setToken({ soundcloud: { client_id: id } });
+      console.log('[MUSIC] SoundCloud client_id inicializado.');
+    })().catch(error => { scReady = null; throw error; });
+  }
+  return scReady;
 }
 
 // ─── Fetch JSON com timeout ───────────────────────────────────────────────────
@@ -90,7 +92,7 @@ async function searchSoundCloud(query) {
 export async function searchSoundCloudCandidates(query,limit=15) {
   await ensureSoundCloud();
   const tracks=await playdl.search(query,{source:{soundcloud:'tracks'},limit});
-  return (tracks??[]).map(scToInfo);
+  return (tracks??[]).filter(t=>!t.formats?.length||t.formats.some(format=>!format.snipped)).map(scToInfo);
 }
 
 // ─── getTrackInfo: resolve qualquer query → info da faixa ────────────────────
@@ -295,3 +297,4 @@ export async function createMusicSession({ guild, channelId }) {
   musicSessions.set(guild.id, session);
   return session;
 }
+
