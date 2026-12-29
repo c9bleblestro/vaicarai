@@ -90,7 +90,7 @@ test('ticket existente altera somente o overwrite do autor e dois bits', async (
   assert.equal(edits.length,1);
 });
 
-test('anti-link real: autor do ticket aberto pode mandar convite, demais continuam bloqueados', async () => {
+test('anti-link real: ticket aberto libera convite para quem está nele; fora dele continua bloqueado', async () => {
   const stamp=String(Date.now()),guildId='ticket-test-'+stamp,channelId='channel-'+stamp,userId='owner-'+stamp;
   const cfg={antiLinkEnabled:true,antiLinkBlockAll:true,antiLinkAction:'delete'};
   let deleted=0;
@@ -98,7 +98,8 @@ test('anti-link real: autor do ticket aberto pode mandar convite, demais continu
     id:'message-'+(++messageCount),guildId,channelId,author:{id:userId},
     content:'https://discord.gg/exemplo',embeds:[],components:[],
     member:{permissions:{has:()=>false},roles:{cache:new Map()}},
-    channel:{bulkDelete:async ids=>{deleted+=ids.length;return new Map(ids.map(id=>[id,{}]));}},
+    delete:async()=>{deleted++;},
+    channel:{},
     ...overrides,
   });
   let messageCount=0;
@@ -106,12 +107,12 @@ test('anti-link real: autor do ticket aberto pode mandar convite, demais continu
     await prisma.ticket.create({data:{guildId,channelId,userId,status:'open'}});
     assert.equal(await enforceAntiLink(makeMessage(),cfg),false);
     assert.equal(deleted,0);
-    assert.equal(await enforceAntiLink(makeMessage({author:{id:'other'}}),cfg),true);
+    assert.equal(await enforceAntiLink(makeMessage({author:{id:'other'}}),cfg),false);
     assert.equal(await enforceAntiLink(makeMessage({channelId:'normal-'+stamp}),cfg),true);
     assert.equal(await enforceAntiLink(makeMessage({guildId:'other-guild'}),cfg),true);
     await prisma.ticket.update({where:{channelId},data:{status:'closed'}});
     assert.equal(await enforceAntiLink(makeMessage(),cfg),true);
-    assert.equal(deleted,4);
+    assert.equal(deleted,3);
   } finally {
     await prisma.ticket.deleteMany({where:{guildId}});
     await prisma.$disconnect();
