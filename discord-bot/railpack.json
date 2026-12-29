@@ -67,6 +67,6 @@
       "tesseract-ocr-eng",
       "poppler-utils"
     ],
-    "startCommand": "npx prisma generate && node scripts/restore-guild-economy.js && node scripts/reconcile-gold-economy.js && node src/index.js"
+    "startCommand": "npx prisma generate && node scripts/restore-guild-economy.js && node src/index.js"
   }
 }
