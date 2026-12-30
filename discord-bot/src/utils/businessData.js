@@ -79,7 +79,8 @@ export function calculateBusinessIncome(business, now = Date.now()) {
 
   const lastCollectedAt = new Date(business.lastCollectedAt).getTime();
   const elapsedMs = Math.max(0, now - lastCollectedAt);
-  const cappedMs = Math.min(elapsedMs, BUSINESS_STORAGE_HOURS * HOUR_MS);
+  const hours = businessStorageHours(business);
+  const cappedMs = Math.min(elapsedMs, hours * HOUR_MS);
   const incomePerHour = businessIncomePerHour(definition, business.level);
   const amount = Math.floor((cappedMs / HOUR_MS) * incomePerHour);
 
@@ -87,7 +88,7 @@ export function calculateBusinessIncome(business, now = Date.now()) {
     return { amount: 0, incomePerHour, nextCollectedAt: new Date(lastCollectedAt + HOUR_MS / incomePerHour) };
   }
 
-  const reachedStorageCap = elapsedMs >= BUSINESS_STORAGE_HOURS * HOUR_MS;
+  const reachedStorageCap = elapsedMs >= hours * HOUR_MS;
   const earnedMs = Math.floor((amount * HOUR_MS) / incomePerHour);
   return {
     amount,
@@ -95,3 +96,4 @@ export function calculateBusinessIncome(business, now = Date.now()) {
     nextCollectedAt: new Date(reachedStorageCap ? now : lastCollectedAt + earnedMs),
   };
 }
+export function businessStorageHours(business) { return BUSINESS_STORAGE_HOURS + 4 * (business.storageTier ?? 0); }

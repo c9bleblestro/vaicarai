@@ -372,6 +372,13 @@ model BankHolding {
 }
 
 model Business {
+  brand String?
+  motto String?
+  palette String @default("iris")
+  storageTier Int @default(0)
+  marketingTier Int @default(0)
+  speedTier Int @default(0)
+  deliveries Int @default(0)
   id              String   @id @default(cuid())
   userId          String
   guildId         String
@@ -1209,4 +1216,41 @@ model SocialOrder {
   openedAt DateTime?
   @@index([guildId,target,status,createdAt])
   @@index([status,expires])
+}
+
+
+model BizOrder {
+  id String @id @default(cuid())
+  guildId String
+  businessId String
+  businessKey String
+  owner String
+  brand String
+  kind String
+  day String
+  wage Int
+  revenue Int
+  invited String?
+  worker String?
+  paidDay String?
+  createdAt DateTime @default(now())
+  endsAt DateTime
+  closedAt DateTime?
+  @@unique([guildId, owner, businessKey, day, kind])
+  @@index([guildId, closedAt, endsAt])
+  @@index([guildId, worker, paidDay])
+  @@index([businessId, createdAt])
+}
+
+model BizEntry {
+  id String @id @default(cuid())
+  guildId String
+  userId String
+  businessId String
+  kind String
+  amount Int
+  day String
+  createdAt DateTime @default(now())
+  @@index([businessId, day])
+  @@index([guildId, userId, day])
 }
