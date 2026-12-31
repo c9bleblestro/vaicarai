@@ -1,12 +1,65 @@
-import { EmbedBuilder, MessageFlags, escapeMarkdown } from 'discord.js';
+import {
+  ChannelType,
+  OverwriteType,
+  PermissionFlagsBits as P,
+  EmbedBuilder,
+  MessageFlags,
+  escapeMarkdown,
+} from 'discord.js';
 
-export const SECURITY_ID = '1543135631587151906';
+export const MOD_CHANNEL_ID = '1502947280968482859';
 export const TELL_NOTICE =
-  'O anonimato vale apenas no canal. Ao confirmar, você autoriza o envio do seu nome de usuário, ID, texto e marcações por DM a <@' +
-  SECURITY_ID +
-  '> (' +
-  SECURITY_ID +
-  ').';
+  'Seu nome pode ficar oculto na publicação. Mesmo assim, ao confirmar, você autoriza que a equipe com acesso ao canal privado de moderação (' +
+  MOD_CHANNEL_ID +
+  ') veja seu nome de usuário, ID, mensagem e marcações.';
+
+const staffPermissions = [
+  P.ManageMessages,
+  P.ModerateMembers,
+  P.KickMembers,
+  P.BanMembers,
+  P.ManageGuild,
+];
+
+function requireAccess(ok, code) {
+  if (!ok) throw Object.assign(new Error('Tellonym channel unavailable'), { code });
+}
+
+// Check each explicit ViewChannel allow, including uncached members. A private
+// channel may still grant access to a general member role. Never redirect to DM.
+async function moderationChannel(interaction) {
+  const { guild, guildId } = interaction;
+  const channel = await guild.channels.fetch(MOD_CHANNEL_ID, { force: true });
+  requireAccess(
+    channel?.id === MOD_CHANNEL_ID &&
+      channel.guildId === guildId &&
+      channel.type === ChannelType.GuildText,
+    'CHANNEL_INVALID',
+  );
+  const everyone = guild.roles.everyone;
+  requireAccess(
+    !channel.permissionsFor(everyone)?.has(P.ViewChannel) &&
+      channel.permissionOverwrites.cache.get(guildId)?.deny.has(P.ViewChannel, false),
+    'CHANNEL_PUBLIC',
+  );
+  const me = guild.members.me;
+  requireAccess(
+    me && channel.permissionsFor(me)?.has([P.ViewChannel, P.SendMessages, P.EmbedLinks]),
+    'BOT_PERMISSIONS',
+  );
+  for (const overwrite of channel.permissionOverwrites.cache.values()) {
+    if (!overwrite.allow.has(P.ViewChannel, false) || overwrite.id === me.id) continue;
+    const grantee =
+      overwrite.type === OverwriteType.Role
+        ? guild.roles.cache.get(overwrite.id)
+        : await guild.members.fetch({ user: overwrite.id, force: true });
+    requireAccess(
+      grantee && (grantee.id === guild.ownerId || grantee.permissions.any(staffPermissions)),
+      'NON_STAFF_ACCESS',
+    );
+  }
+  return channel;
+}
 
 const pending = new Map();
 const lifetime = 5 * 60_000;
@@ -80,15 +133,20 @@ export async function deliverTell(interaction, draft, mode, publish) {
     draft.channel !== interaction.channelId
   )
     throw new Error('Invalid Tellonym confirmation');
-  let dm, embed;
+  let record, embed;
   try {
-    const member = await interaction.guild.members.fetch({ user: SECURITY_ID, force: true });
-    if (member?.id !== SECURITY_ID || member.user.bot) throw new Error('Recipient unavailable');
+    const channel = await moderationChannel(interaction);
     embed = receipt(interaction, draft, anonymous);
-    dm = await member.user.send({ embeds: [embed], allowedMentions: quiet });
+    record = await channel.send({ embeds: [embed], allowedMentions: quiet });
   } catch (err) {
     console.warn('[TELLONYM] Cópia indisponível', err?.code ?? err?.name);
-    return 'Não publiquei a mensagem. Não consegui confirmar a entrega da DM de moderação. Avise a equipe para verificar as DMs.';
+    const reason =
+      {
+        CHANNEL_PUBLIC: 'O canal de moderação está visível para todos.',
+        NON_STAFF_ACCESS: 'Há acesso sem permissão de moderação.',
+        BOT_PERMISSIONS: 'O bot precisa ver o canal, enviar mensagens e inserir links.',
+      }[err?.code] ?? 'Não consegui confirmar a entrega ao canal privado de moderação.';
+    return 'Não publiquei a mensagem. ' + reason + ' Avise a equipe do servidor.';
   }
 
   let sent;
@@ -102,7 +160,7 @@ export async function deliverTell(interaction, draft, mode, publish) {
       text: sent ? 'Cópia privada · publicada' : 'Cópia privada · publicação não confirmada',
     });
     if (sent?.url) final.setURL(sent.url);
-    await dm.edit({ embeds: [final], allowedMentions: quiet });
+    await record.edit({ embeds: [final], allowedMentions: quiet });
   } catch (err) {
     console.warn('[TELLONYM] Falha ao atualizar recibo', err?.code ?? err?.name);
   }
@@ -145,4 +203,18 @@ export function publicIdentity(interaction, anonymous) {
     authorSub: '@' + interaction.user.username,
     avatarUrl: interaction.user.displayAvatarURL({ extension: 'png', size: 64 }),
   };
+}
+
+// Read-only startup diagnostic. A failure here must not prevent the bot starting.
+export async function checkTellonymChannel(client) {
+  try {
+    const guild = client.channels.cache.get(MOD_CHANNEL_ID)?.guild;
+    requireAccess(guild, 'CHANNEL_NOT_VISIBLE');
+    await moderationChannel({ guild, guildId: guild.id });
+    console.info('[TELLONYM] Canal de moderação verificado');
+    return true;
+  } catch (err) {
+    console.warn('[TELLONYM] Verifique as permissões do canal de moderação', err?.code ?? err?.name);
+    return false;
+  }
 }

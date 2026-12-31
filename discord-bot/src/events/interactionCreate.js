@@ -1,4 +1,4 @@
-import { prepareTell, confirmTell, TELL_NOTICE, publicIdentity } from '../utils/tellonymDelivery.js';
+import { prepareTell, confirmTell, TELL_NOTICE, publicIdentity, MOD_CHANNEL_ID } from '../utils/tellonymDelivery.js';
 import { handleTemplate } from '../commands/admin/templates.js';
 import { handleAlbum } from '../album/ui.js';
 import { handlePromotionInteraction } from '../utils/promotionPanel.js';
@@ -4746,6 +4746,7 @@ async function resolveTellonymMentionedUsers(interaction, taggedTo) {
 async function publishTellonym(interaction, msg, toText, identityAnon) {
   const cfg             = await prisma.guildConfig.findUnique({ where: { guildId: interaction.guildId } });
   const targetChannelId = cfg?.tellonymChannel ?? interaction.channelId;
+  if (targetChannelId === MOD_CHANNEL_ID) throw new Error('Separe publicação e moderação do Tellonym');
   const targetChannel   = await interaction.guild.channels.fetch(targetChannelId);
   if (!targetChannel?.isTextBased() || targetChannel.guildId !== interaction.guildId) {
     throw new Error('Canal Tellonym indisponível');
