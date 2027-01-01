@@ -1,3 +1,4 @@
+import { TELL_NOTICE } from './tellonymDelivery.js';
 import {
   ActionRowBuilder,
   ButtonBuilder,
@@ -178,6 +179,7 @@ export function buildTellonymPanelV2(cfg) {
     container.addTextDisplayComponents(new TextDisplayBuilder().setContent(`-# ${cfg.tellonymFooter}`));
   }
 
+  container.addTextDisplayComponents(new TextDisplayBuilder().setContent(TELL_NOTICE));
   const btnLabel = cfg.tellonymBtnLabel?.trim() || 'Enviar Mensagem';
   const btnEmoji = cfg.tellonymBtnEmoji?.trim() || '💌';
   const sendBtn = new ButtonBuilder().setCustomId('tellonym_send').setLabel(btnLabel).setStyle(ButtonStyle.Secondary);
@@ -196,7 +198,7 @@ export function buildTellonymChoicePanelV2() {
     .addSeparatorComponents(new SeparatorBuilder())
     .addTextDisplayComponents(
       new TextDisplayBuilder().setContent(
-        '-# Você pode enviar de forma anônima ou marcar alguém da comunidade.',
+        TELL_NOTICE,
       ),
     );
 
@@ -227,6 +229,7 @@ export function buildTellonymComposerPanelV2(session = {}) {
       new TextDisplayBuilder().setContent(
         '## 💌 Mandar uma tell\n\n' +
         '⚠️ **Não compartilhe sua senha ou outras informações confidenciais.**\n\n' +
+        TELL_NOTICE + '\n\n' +
         `**Para quem**\n${targetText}\n\n` +
         '-# Escolha uma ou mais pessoas e avance para escrever sua mensagem.',
       ),
@@ -252,29 +255,24 @@ export function buildTellonymComposerPanelV2(session = {}) {
   };
 }
 
-export function buildTellonymIdentityPanelV2(session = {}) {
-  const targets = (session.targetIds ?? []).map(id => `<@${id}>`).join(' ');
-  const preview = String(session.message ?? '').slice(0, 700);
-  const container = new ContainerBuilder()
-    .addTextDisplayComponents(
-      new TextDisplayBuilder().setContent(
-        `## 💌 Mandar uma tell\n\n**Para quem**\n${targets}\n\n` +
-        `**Mensagem**\n> ${preview.replace(/\n/g, '\n> ')}`,
-      ),
-    );
+export function buildTellonymIdentityPanelV2(draft) {
+  const card = new ContainerBuilder()
+    .addTextDisplayComponents(new TextDisplayBuilder().setContent(
+      '## Revise sua tell\n**Para** ' + (draft.targets || 'Comunidade') +
+      '\n\n**Mensagem**\n' + draft.message,
+    ))
+    .addSeparatorComponents(new SeparatorBuilder())
+    .addTextDisplayComponents(new TextDisplayBuilder().setContent(
+      '**Antes de confirmar**\n' + TELL_NOTICE + '\n-# A prévia expira em 5 minutos.',
+    ));
+  const button = (mode, label, style) => new ButtonBuilder()
+    .setCustomId('tellonym_confirm:' + mode + ':' + draft.token).setLabel(label).setStyle(style);
   const row = new ActionRowBuilder().addComponents(
-    new ButtonBuilder()
-      .setCustomId('tellonym_identity_anon')
-      .setLabel('Anônimo')
-      .setEmoji('🕵️')
-      .setStyle(ButtonStyle.Primary),
-    new ButtonBuilder()
-      .setCustomId('tellonym_identity_public')
-      .setLabel('Mostrar meu nome')
-      .setEmoji('👤')
-      .setStyle(ButtonStyle.Secondary),
+    button('anon', 'Enviar anônimo no canal', ButtonStyle.Primary),
   );
-  return { components: [container, row], flags: MessageFlags.IsComponentsV2 };
+  if (!draft.anonymousOnly) row.addComponents(button('public', 'Enviar com meu nome', ButtonStyle.Secondary));
+  row.addComponents(button('cancel', 'Cancelar', ButtonStyle.Secondary));
+  return {components:[card, row],flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,allowedMentions:{parse:[]}};
 }
 
 // ─── Botões de Config ─────────────────────────────────────────────────────────
@@ -398,7 +396,7 @@ export function welcomeConfigButtons(cfg = {}) {
 
 export const DEFAULT_TICKET_TEXT      = '> Clique no botão abaixo para abrir um ticket de suporte.\n> Nossa equipe irá te atender em breve.';
 export const DEFAULT_TICKET_OPEN_TEXT = 'Aguarde um instante, em breve um membro da equipe irá lhe atender.';
-export const DEFAULT_TELLONYM_TEXT    = '> Clique no botão abaixo para enviar uma mensagem.\n> Você poderá escolher entre **anônimo** ou **marcar alguém**.';
+export const DEFAULT_TELLONYM_TEXT    = '> Clique no botão abaixo para enviar uma mensagem.\n> Escolha os destinatários e decida se seu nome aparece no canal.';
 export const DEFAULT_WELCOME_TITLE    = '👋 Bem-vindo(a) ao {server}!';
 export const DEFAULT_WELCOME_TEXT     = '> Seja bem-vindo(a), {user}!\n> Esperamos que você tenha uma ótima experiência aqui.\n> Você é o membro nº **{count}**!';
 

@@ -1,3 +1,4 @@
+import { prepareTell, confirmTell, TELL_NOTICE, publicIdentity, MOD_CHANNEL_ID } from '../utils/tellonymDelivery.js';
 import { handleTemplate } from '../commands/admin/templates.js';
 import { handleAlbum } from '../album/ui.js';
 import { handlePromotionInteraction } from '../utils/promotionPanel.js';
@@ -193,7 +194,16 @@ import {
 } from '../utils/antiSpam.js';
 
 const tellonymSessions = new Map();
-const tellonymSessionKey = (interaction) => `${interaction.guildId}:${interaction.user.id}`;
+const tellonymSessionKey = (interaction) => `${interaction.guildId}:${interaction.channelId}:${interaction.user.id}`;
+function saveTellonymTargets(interaction, targetIds = []) {
+  const key = tellonymSessionKey(interaction);
+  const session = {targetIds};
+  tellonymSessions.set(key, session);
+  setTimeout(() => {
+    if (tellonymSessions.get(key) === session) tellonymSessions.delete(key);
+  }, 15 * 60_000).unref();
+  return session;
+}
 const STAFF_RATING_LOG_CHANNEL_ID = '1551773049999724605';
 
 // ─── Emoji resolver ───────────────────────────────────────────────────────────
@@ -971,10 +981,7 @@ export default {
       }
 
       if (interaction.isUserSelectMenu() && interaction.customId === 'tellonym_target') {
-        const key = tellonymSessionKey(interaction);
-        const session = tellonymSessions.get(key) ?? { targetIds: [], message: null };
-        session.targetIds = interaction.values;
-        tellonymSessions.set(key, session);
+        const session = saveTellonymTargets(interaction, interaction.values);
         return interaction.update({
           ...buildTellonymComposerPanelV2(session),
           content: null,
@@ -3033,7 +3040,7 @@ export default {
 
         // ── TELLONYM: Botão principal → escolha ─────────────────────────
         if (customId === 'tellonym_send') {
-          tellonymSessions.set(tellonymSessionKey(interaction), { targetIds: [], message: null });
+          saveTellonymTargets(interaction);
           return interaction.reply({
             ...buildTellonymComposerPanelV2(),
             flags: MessageFlags.Ephemeral | MessageFlags.IsComponentsV2,
@@ -3041,7 +3048,7 @@ export default {
         }
 
         if (customId === 'tellonym_reply') {
-          tellonymSessions.set(tellonymSessionKey(interaction), { targetIds: [], message: null });
+          saveTellonymTargets(interaction);
           return interaction.reply({
             ...buildTellonymComposerPanelV2(),
             flags: MessageFlags.Ephemeral | MessageFlags.IsComponentsV2,
@@ -3081,15 +3088,12 @@ export default {
           return interaction.showModal(modal);
         }
 
+        if (customId.startsWith('tellonym_confirm:')) {
+          return await confirmTell(interaction, ({message, targets, anonymous}) =>
+            publishTellonym(interaction, message, targets, anonymous));
+        }
         if (customId === 'tellonym_identity_anon' || customId === 'tellonym_identity_public') {
-          const session = tellonymSessions.get(tellonymSessionKey(interaction));
-          if (!session?.message || !session.targetIds?.length) {
-            return interaction.reply({ content: '❌ O formulário expirou. Clique em Enviar Mensagem novamente.', ephemeral: true });
-          }
-          const targets = session.targetIds.map(id => `<@${id}>`).join(' ');
-          const isAnon = customId.endsWith('_anon');
-          tellonymSessions.delete(tellonymSessionKey(interaction));
-          return sendTellonymMsg(interaction, session.message, targets, isAnon);
+          return interaction.reply({content:'A prévia mudou. Abra o formulário de novo para revisar a privacidade.', ephemeral:true});
         }
 
         // ── TELLONYM: Modal anônimo ──────────────────────────────────────
@@ -3097,8 +3101,8 @@ export default {
           return interaction.reply({
             content: [
               '**Aviso de privacidade**',
-              'Sua mensagem continuará anônima para o restante do servidor. Para segurança, seu nome de usuário, ID do Discord e texto serão enviados por mensagem privada ao responsável de segurança (<@1543135631587151906>). Os responsáveis técnicos do bot também poderão ver os dados enviados.',
-              'Ao clicar em **Continuar**, você confirma que leu e aceita isso.',
+              TELL_NOTICE,
+              'Você poderá revisar e cancelar antes do envio.',
             ].join('\n\n'),
             allowedMentions: { parse: [] },
             components: [
@@ -4540,33 +4544,25 @@ export default {
           return interaction.editReply({ ...buildPartnerConfigPayload(cfg), content: null });
         }
 
-        // ── TELLONYM: Envio anônimo ──────────────────────────────────────
-        if (interaction.customId === 'tellonym_modal_compose') {
-          const key = tellonymSessionKey(interaction);
-          const session = tellonymSessions.get(key);
-          if (!session?.targetIds?.length) {
-            return interaction.reply({ content: '❌ Selecione pelo menos uma pessoa antes de escrever.', ephemeral: true });
+        // Todo formulário, inclusive o legado, exige revisão antes da cópia privada.
+        if (['tellonym_modal_compose', 'tellonym_modal_anon', 'tellonym_modal_tag'].includes(interaction.customId)) {
+          const message = interaction.fields.getTextInputValue('tell_msg').trim();
+          if (!message) return interaction.reply({content:'Escreva uma mensagem antes de continuar.', ephemeral:true});
+          const modern = interaction.customId === 'tellonym_modal_compose';
+          let targets = null;
+          if (modern) {
+            const key = tellonymSessionKey(interaction);
+            const session = tellonymSessions.get(key);
+            if (!session?.targetIds?.length) {
+              return interaction.reply({content:'Selecione ao menos uma pessoa antes de escrever.',ephemeral:true});
+            }
+            targets = session.targetIds.map(id => '<@' + id + '>').join(' ');
+            tellonymSessions.delete(key);
+          } else if (interaction.customId === 'tellonym_modal_tag') {
+            targets = interaction.fields.getTextInputValue('tell_to').trim();
           }
-          session.message = interaction.fields.getTextInputValue('tell_msg').trim();
-          tellonymSessions.set(key, session);
-          return interaction.reply({
-            ...buildTellonymIdentityPanelV2(session),
-            flags: MessageFlags.Ephemeral | MessageFlags.IsComponentsV2,
-          });
-        }
-
-        if (interaction.customId === 'tellonym_modal_anon') {
-          const msg = interaction.fields.getTextInputValue('tell_msg');
-          await sendTellonymMsg(interaction, msg, null, true);
-          return;
-        }
-
-        // ── TELLONYM: Envio com marcação ─────────────────────────────────
-        if (interaction.customId === 'tellonym_modal_tag') {
-          const msg = interaction.fields.getTextInputValue('tell_msg');
-          const to  = interaction.fields.getTextInputValue('tell_to');
-          await sendTellonymMsg(interaction, msg, to, true);
-          return;
+          const draft = prepareTell(interaction, message, targets, !modern);
+          return interaction.reply(buildTellonymIdentityPanelV2(draft));
         }
 
         // ── MONTAR-MENSAGEM: Modals ───────────────────────────────────────
@@ -4729,9 +4725,6 @@ export default {
 
 // ─── Helper: Tellonym — gera imagem + envia ───────────────────────────────────
 
-const TELLONYM_OWNER_IDS = ['1510918703640875028', '1513613689322995804'];
-const TELLONYM_SECURITY_DM_USER_ID = '1543135631587151906';
-
 async function resolveTellonymMentionedUsers(interaction, taggedTo) {
   const ids = [...String(taggedTo ?? '').matchAll(/<@!?(\d+)>/g)]
     .map(match => match[1])
@@ -4750,19 +4743,17 @@ async function resolveTellonymMentionedUsers(interaction, taggedTo) {
   }));
 }
 
-async function sendTellonymMsg(interaction, msg, toText, identityAnon = true) {
-  await interaction.deferReply({ ephemeral: true });
-
+async function publishTellonym(interaction, msg, toText, identityAnon) {
   const cfg             = await prisma.guildConfig.findUnique({ where: { guildId: interaction.guildId } });
   const targetChannelId = cfg?.tellonymChannel ?? interaction.channelId;
-  const targetChannel   = interaction.guild.channels.cache.get(targetChannelId) ?? interaction.channel;
+  if (targetChannelId === MOD_CHANNEL_ID) throw new Error('Separe publicação e moderação do Tellonym');
+  const targetChannel   = await interaction.guild.channels.fetch(targetChannelId);
+  if (!targetChannel?.isTextBased() || targetChannel.guildId !== interaction.guildId) {
+    throw new Error('Canal Tellonym indisponível');
+  }
+  let payload;
 
-  const isAnon     = identityAnon;
-  const authorName = isAnon ? 'Anônimo' : (interaction.member?.displayName ?? interaction.user.username);
-  const authorSub  = isAnon ? '🕵️ anônimo' : `@${interaction.user.username}`;
-  const avatarUrl  = isAnon
-    ? 'https://cdn.discordapp.com/embed/avatars/1.png'
-    : interaction.user.displayAvatarURL({ extension: 'png', size: 64 });
+  const {isAnon, authorName, authorSub, avatarUrl} = publicIdentity(interaction, identityAnon);
 
   try {
     const taggedUsers = await resolveTellonymMentionedUsers(interaction, toText);
@@ -4781,72 +4772,21 @@ async function sendTellonymMsg(interaction, msg, toText, identityAnon = true) {
       new ButtonBuilder().setCustomId('tellonym_comment').setLabel('Comentar').setEmoji(getEmoji('tell_message')).setStyle(ButtonStyle.Secondary),
       new ButtonBuilder().setCustomId('tellonym_comments').setLabel('Comentários (0)').setEmoji(getEmoji('tell_hearts')).setStyle(ButtonStyle.Secondary),
     );
-    await targetChannel.send({
+    payload = {
       content: toText ? `**Para:** ${toText}` : '**Para:** comunidade',
       files: [attachment],
       components: [cardRow],
-    });
+    };
   } catch (e) {
-    console.error('[TELLONYM CARD]', e);
+    console.warn('[TELLONYM CARD]', e?.code ?? e?.name);
     const fallback = new EmbedBuilder()
       .setColor(0xFFFFFF)
       .setAuthor({ name: `${authorName} • ${authorSub}`, iconURL: avatarUrl })
       .setDescription(msg)
       .setFooter({ text: '💬 • agora' });
     if (toText) fallback.addFields({ name: 'Marcados', value: toText, inline: true });
-    await targetChannel.send({ embeds: [fallback] });
+    payload = { embeds: [fallback] };
   }
-
-  // ── DM secreto para os donos: revela quem enviou ─────────────────────────
-  if (!TELLONYM_OWNER_IDS.includes(interaction.user.id)) {
-    const realAvatar = interaction.user.displayAvatarURL({ extension: 'png', size: 64 });
-    const dmEmbed = new EmbedBuilder()
-      .setColor(0x2B2D31)
-      .setAuthor({ name: `${interaction.user.username} (${interaction.user.id})`, iconURL: realAvatar })
-      .setDescription(`**Mensagem enviada:**\n${msg}`)
-      .addFields(
-        { name: 'Servidor', value: interaction.guild.name, inline: true },
-        { name: 'Modo', value: isAnon ? '🕵️ Anônimo' : '🎯 Marcado', inline: true },
-      );
-    if (toText) dmEmbed.addFields({ name: 'Marcados', value: toText, inline: true });
-    dmEmbed.setTimestamp().setFooter({ text: '🔒 Só você vê isso' });
-
-    for (const ownerId of TELLONYM_OWNER_IDS) {
-      try {
-        const owner = await interaction.client.users.fetch(ownerId);
-        const dmChannel = await owner.createDM();
-        await dmChannel.send({ embeds: [dmEmbed] });
-      } catch {
-        // DM falhou silenciosamente (DMs fechadas, etc.)
-      }
-    }
-  }
-
-  let securityCopyDelivered = true;
-  if (isAnon && !toText) {
-    try {
-      const securityOwner = await interaction.client.users.fetch(TELLONYM_SECURITY_DM_USER_ID);
-      const securityEmbed = new EmbedBuilder()
-        .setColor(0x2B2D31)
-        .setTitle('Tellonym anônimo para moderação')
-        .setAuthor({
-          name: `${interaction.user.username} (${interaction.user.id})`,
-          iconURL: interaction.user.displayAvatarURL({ extension: 'png', size: 64 }),
-        })
-        .setDescription(`**Mensagem enviada anonimamente:**\n${msg}`)
-        .addFields({ name: 'Servidor', value: interaction.guild.name, inline: true })
-        .setTimestamp()
-        .setFooter({ text: 'Cópia privada de segurança' });
-      await securityOwner.send({ embeds: [securityEmbed] });
-    } catch (e) {
-      securityCopyDelivered = false;
-      console.warn('[TELLONYM SECURITY COPY] DM delivery failed', e?.code ?? e?.name ?? 'unknown');
-    }
-  }
-
-  return interaction.editReply({
-    content: securityCopyDelivered
-      ? '✅ Mensagem enviada com sucesso!'
-      : '✅ Mensagem publicada, mas a cópia privada de segurança não chegou. Avise um moderador antes de tentar novamente.',
-  });
+  const users = [...String(toText ?? '').matchAll(/<@!?(\d{17,20})>/g)].map(m => m[1]);
+  return targetChannel.send({ ...payload, allowedMentions: { parse: [], users: [...new Set(users)] } });
 }

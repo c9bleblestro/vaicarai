@@ -18,6 +18,7 @@ if (process.env.REPL_ID && !railwayMarkers.length) {
   process.exit(0);
 }
 
+import { checkTellonymChannel } from './utils/tellonymDelivery.js';
 import { Client, GatewayIntentBits, Partials, Collection } from 'discord.js';
 import { loadCommands } from './utils/loader.js';
 import {registerSuperLogs} from './utils/superLogs.js';
@@ -124,6 +125,7 @@ process.on('uncaughtException',  err    => console.error('[UNCAUGHT EXCEPTION]',
     installRawRpc(client);
     console.log('[PROMOTION] Presença autorizada:', await enablePromotionPresence(client));
     installPromotion(client);
+    client.once('clientReady', checkTellonymChannel);
     await client.login(process.env.DISCORD_TOKEN);
   } catch (error) {
     console.error('[BOOT FATAL] O bot não conseguiu iniciar:', error);
