@@ -57,17 +57,9 @@ function fixture({ blocked = false, absent = false, failedPost = false } = {}) {
       ownerId: 'owner',
       roles: {
         everyone: { id: 'guild' },
-        cache: new Map([
-          ['staff', { id: 'staff', permissions: flags(P.ModerateMembers) }],
-          ['common', { id: 'common', permissions: flags(P.ViewChannel) }],
-        ]),
       },
       members: {
         me: { id: 'bot' },
-        fetch: async ({ user }) => ({
-          id: user,
-          permissions: user === 'mod' ? flags(P.ManageMessages) : flags(),
-        }),
       },
       channels: {
         fetch: async (id, options) => {
@@ -117,6 +109,9 @@ for (const [mode, targets, legacy] of [
     assert.ok(preview.flags & MessageFlags.Ephemeral);
     const data = JSON.stringify(preview.components);
     assert.ok(data.includes(MOD_CHANNEL_ID) && data.includes(msg) && data.includes('Cancelar'));
+    assert.match(data, /todos com acesso ao canal privado de registros/);
+    assert.match(data, /inclusive membros sem cargo de moderação/);
+    assert.match(data, /nome de usuário, ID, mensagem e marcações/);
     assert.equal(data.includes('public:'), !legacy);
     assert.deepEqual(f.log, []);
     await f.send(mode, {}, async (payload) => {
@@ -192,9 +187,11 @@ for (const [name, change] of [
   ['canal diferente', (f) => (f.channel.id = '999')],
   ['fórum', (f) => (f.channel.type = ChannelType.GuildForum)],
   ['sem permissão de envio', (f) => (f.channel.permissionsFor = () => new PermissionsBitField())],
-  ['cargo comum', (f) => f.grant('common', OverwriteType.Role)],
-  ['permissão individual comum', (f) => f.grant('pessoa', OverwriteType.Member)],
-  ['cargo desconhecido', (f) => f.grant('unknown', OverwriteType.Role)],
+  ['permissões de leitura indeterminadas', (f) => (f.channel.permissionsFor = () => null)],
+  [
+    'acesso geral efetivo',
+    (f) => (f.channel.permissionsFor = () => new PermissionsBitField(P.ViewChannel)),
+  ],
 ]) {
   test('proteção contra cópia indevida • ' + name, async () => {
     const f = fixture();
@@ -206,6 +203,32 @@ for (const [name, change] of [
     assert.doesNotMatch(f.responses[0], /texto privado/);
   });
 }
+for (const [name, type] of [
+  ['cargo autorizado', OverwriteType.Role],
+  ['pessoa autorizada', OverwriteType.Member],
+]) {
+  test('acesso manual por ' + name + ' sem poderes de moderação', async () => {
+    const f = fixture();
+    f.grant('viewer', type);
+    const guild = { ...f.interaction.guild, id: 'guild' };
+    assert.equal(
+      await checkTellonymChannel({ channels: { cache: new Map([[MOD_CHANNEL_ID, { guild }]]) } }),
+      true,
+    );
+    prepareTell(f.interaction, 'teste de acesso manual', null);
+    await f.send('anon');
+    assert.deepEqual(f.log, ['log', 'public']);
+  });
+}
+test('uma mudança para canal público depois da prévia impede a entrega', async () => {
+  const f = fixture();
+  f.grant('viewer', OverwriteType.Member);
+  prepareTell(f.interaction, 'teste de troca de acesso', null);
+  f.overwrites.delete('guild');
+  await f.send('anon');
+  assert.deepEqual(f.log, []);
+  assert.match(f.responses[0], /Não publiquei/);
+});
 test('permite apenas o canal restrito e sem ping, inclusive com moderação individual', async () => {
   const f = fixture();
   f.grant('staff', OverwriteType.Role);

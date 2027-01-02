@@ -1,6 +1,5 @@
 import {
   ChannelType,
-  OverwriteType,
   PermissionFlagsBits as P,
   EmbedBuilder,
   MessageFlags,
@@ -9,24 +8,16 @@ import {
 
 export const MOD_CHANNEL_ID = '1502947280968482859';
 export const TELL_NOTICE =
-  'Seu nome pode ficar oculto na publicação. Mesmo assim, ao confirmar, você autoriza que a equipe com acesso ao canal privado de moderação (' +
+  'O anonimato vale só na publicação. Ao confirmar, você permite que **todos com acesso ao canal privado de registros** (' +
   MOD_CHANNEL_ID +
-  ') veja seu nome de usuário, ID, mensagem e marcações.';
-
-const staffPermissions = [
-  P.ManageMessages,
-  P.ModerateMembers,
-  P.KickMembers,
-  P.BanMembers,
-  P.ManageGuild,
-];
+  '), inclusive membros sem cargo de moderação, vejam seu nome de usuário, ID, mensagem e marcações.';
 
 function requireAccess(ok, code) {
   if (!ok) throw Object.assign(new Error('Tellonym channel unavailable'), { code });
 }
 
-// Check each explicit ViewChannel allow, including uncached members. A private
-// channel may still grant access to a general member role. Never redirect to DM.
+// The server manages access in Discord. No moderation privileges are required
+// to read a restricted channel. Recheck the channel itself on each delivery.
 async function moderationChannel(interaction) {
   const { guild, guildId } = interaction;
   const channel = await guild.channels.fetch(MOD_CHANNEL_ID, { force: true });
@@ -38,7 +29,7 @@ async function moderationChannel(interaction) {
   );
   const everyone = guild.roles.everyone;
   requireAccess(
-    !channel.permissionsFor(everyone)?.has(P.ViewChannel) &&
+    channel.permissionsFor(everyone)?.has(P.ViewChannel) === false &&
       channel.permissionOverwrites.cache.get(guildId)?.deny.has(P.ViewChannel, false),
     'CHANNEL_PUBLIC',
   );
@@ -47,17 +38,6 @@ async function moderationChannel(interaction) {
     me && channel.permissionsFor(me)?.has([P.ViewChannel, P.SendMessages, P.EmbedLinks]),
     'BOT_PERMISSIONS',
   );
-  for (const overwrite of channel.permissionOverwrites.cache.values()) {
-    if (!overwrite.allow.has(P.ViewChannel, false) || overwrite.id === me.id) continue;
-    const grantee =
-      overwrite.type === OverwriteType.Role
-        ? guild.roles.cache.get(overwrite.id)
-        : await guild.members.fetch({ user: overwrite.id, force: true });
-    requireAccess(
-      grantee && (grantee.id === guild.ownerId || grantee.permissions.any(staffPermissions)),
-      'NON_STAFF_ACCESS',
-    );
-  }
   return channel;
 }
 
@@ -142,10 +122,9 @@ export async function deliverTell(interaction, draft, mode, publish) {
     console.warn('[TELLONYM] Cópia indisponível', err?.code ?? err?.name);
     const reason =
       {
-        CHANNEL_PUBLIC: 'O canal de moderação está visível para todos.',
-        NON_STAFF_ACCESS: 'Há acesso sem permissão de moderação.',
+        CHANNEL_PUBLIC: 'Não consegui confirmar que o canal de registros é privado.',
         BOT_PERMISSIONS: 'O bot precisa ver o canal, enviar mensagens e inserir links.',
-      }[err?.code] ?? 'Não consegui confirmar a entrega ao canal privado de moderação.';
+      }[err?.code] ?? 'Não consegui confirmar a entrega ao canal privado de registros.';
     return 'Não publiquei a mensagem. ' + reason + ' Avise a equipe do servidor.';
   }
 
@@ -165,8 +144,8 @@ export async function deliverTell(interaction, draft, mode, publish) {
     console.warn('[TELLONYM] Falha ao atualizar recibo', err?.code ?? err?.name);
   }
   return sent
-    ? '✅ Mensagem publicada. A cópia foi entregue à moderação.'
-    : 'A moderação recebeu sua mensagem, mas a publicação não foi confirmada. Confira o canal antes de reenviar.';
+    ? '✅ Mensagem publicada. A cópia foi entregue ao canal privado de registros.'
+    : 'A cópia chegou ao canal privado de registros, mas a publicação não foi confirmada. Confira o canal antes de reenviar.';
 }
 
 export async function confirmTell(interaction, publish) {
